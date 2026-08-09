@@ -2,41 +2,55 @@
 
 tag visualizer for magic the gathering cards
 
-## Setup Instructions
+LLM-powered card app that derives "tags" from a card. It reads a custom (or existing)
+card plus a library of all other cards, then recommends cards that are similar to or
+synergize with it.
 
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+## Stack
 
-## Getting Started
+- [TanStack Start](https://tanstack.com/start) (Vite, SSR, server functions)
+- [TanStack Router](https://tanstack.com/router) — file-based routes in `src/routes`
+- [TanStack Query](https://tanstack.com/query) — wired into the router context via
+  `src/integrations/tanstack-query/root-provider.tsx`
+- Tailwind CSS v4
+- TypeScript, ESLint + Prettier
 
-First, run the development server:
+> Originally scaffolded with `create-next-app`; migrated to TanStack Start in Aug 2026.
+
+## Getting started
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
+pnpm install
 pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open <http://localhost:3000>.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Scripts
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Command | Description |
+| --- | --- |
+| `pnpm dev` | Dev server on port 3000 |
+| `pnpm build` | Production build |
+| `pnpm preview` | Preview the production build |
+| `pnpm typecheck` | `tsc --noEmit` |
+| `pnpm lint` | ESLint |
+| `pnpm format` | Prettier write + `eslint --fix` |
+| `pnpm generate-routes` | Regenerate `src/routeTree.gen.ts` |
 
-## Learn More
+## Layout
 
-To learn more about Next.js, take a look at the following resources:
+```
+src/
+  routes/                     file-based routes (__root.tsx is the document shell)
+  modules/tagging/            card tagging feature
+    useCardTags.ts            react-query hook against the Scryfall API
+    TagList.tsx               renders the tags
+    data.json                 sample tagged cards
+  integrations/tanstack-query/ QueryClient + devtools wiring
+  router.tsx                  router construction + SSR query integration
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+`src/routeTree.gen.ts` is generated — don't edit it by hand.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Path alias: `#/*` maps to `./src/*` (`@/*` also works).
