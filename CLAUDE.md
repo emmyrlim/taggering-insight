@@ -62,10 +62,16 @@ src/
 - **`noUnusedLocals` and `noUnusedParameters` are on.** An unused import fails
   `pnpm typecheck`. The original TanStack scaffold shipped three unused imports in
   `src/router.tsx` and did not pass its own typecheck; they have been removed.
-- **Nine `@tanstack/*` deps declare `"latest"`** in `package.json` — a TanStack CLI
-  scaffold default. `"latest"` is a mutable dist-tag, not a range, so it has no upper
-  bound and will cross majors. `pnpm-lock.yaml` is the only thing currently holding
-  versions steady. See "Open tasks" below.
+- **Every dep is pinned to a range — keep it that way.** The TanStack CLI scaffold shipped
+  nine `@tanstack/*` deps as `"latest"`, a mutable dist-tag with no upper bound that will
+  cross majors; they were replaced with real ranges on 2026-08-09 (caret for 1.x/5.x,
+  tilde for the 0.x packages, where semver puts breaking changes in the *minor* position).
+  Do not reintroduce `"latest"`.
+- **Changing a specifier alone dirties `pnpm-lock.yaml`.** The lockfile stores the
+  specifier string next to the resolved version, so editing a range in `package.json`
+  fails `pnpm install --frozen-lockfile` until you run a plain `pnpm install` to refresh
+  the `specifier:` lines. That refresh leaves resolved versions untouched — a diff
+  touching anything but `specifier:` lines means the range actually moved a version.
 - Scryfall (`api.scryfall.com`) is public and keyless, so calling it from a `useQuery`
   in the browser is fine.
 - **LLM calls must not follow that pattern.** Put them behind a
@@ -77,28 +83,7 @@ src/
 
 Handoff notes as of 2026-08-09. Delete each item once done.
 
-### 1. Pin the nine `"latest"` deps in `package.json`
-
-Replace each `"latest"` with the range below. These match what `pnpm-lock.yaml` already
-resolved, so **no reinstall is needed and the lockfile should not change** — this only
-makes the manifest state what the code was written against. Caret for 1.x/5.x; tilde for
-the 0.x packages, where semver puts breaking changes in the *minor* position.
-
-| Package | Replace `"latest"` with |
-| --- | --- |
-| `@tanstack/react-start` | `^1.168.42` |
-| `@tanstack/react-router` | `^1.170.25` |
-| `@tanstack/react-router-ssr-query` | `^1.167.1` |
-| `@tanstack/react-router-devtools` | `^1.167.1` |
-| `@tanstack/react-query` | `^5.101.4` |
-| `@tanstack/react-query-devtools` | `^5.101.4` |
-| `@tanstack/react-devtools` | `~0.10.9` |
-| `@tanstack/devtools-vite` | `~0.8.3` |
-| `@tanstack/eslint-config` | `~0.4.0` |
-
-Verify with `pnpm install --frozen-lockfile` — it should succeed and report no changes.
-
-### 2. Finish `/mattpocock-skills:setup-matt-pocock-skills`
+### 1. Finish `/mattpocock-skills:setup-matt-pocock-skills`
 
 The skill was started from `~/Dev` (wrong scope) and interrupted during exploration.
 Re-run it from inside this folder. Exploration already resolved every branch:
@@ -116,7 +101,7 @@ The skill will want to seed `CONTEXT.md`. The only existing statement of product
 `.cursorrules` (3 lines, reproduced under "What this is" above) — worth expanding by hand
 rather than accepting an empty template.
 
-### 3. Push the branch
+### 2. Push the branch
 
 `migrate-to-tanstack-start` is committed but **unpushed**; `origin/main` is still the
 Next.js version. Push (and open a PR) once the migration has been reviewed.
