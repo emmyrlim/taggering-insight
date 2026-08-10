@@ -79,32 +79,44 @@ src/
   stream. See `src/modules/tagging/useCardTags.ts` for the existing client-side shape and
   do *not* copy it for anything requiring a secret.
 
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues on `emmyrlim/taggering-insight`, driven by the `gh` CLI.
+See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five canonical roles, each label string equal to its name.
+See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context — one `CONTEXT.md` and `docs/adr/` at the repo root. Neither exists yet;
+`/domain-modeling` creates them lazily. See `docs/agents/domain.md`.
+
 ## Open tasks
 
 Handoff notes as of 2026-08-09. Delete each item once done.
 
-### 1. Finish `/mattpocock-skills:setup-matt-pocock-skills`
+### 1. Open the migration PR
 
-The skill was started from `~/Dev` (wrong scope) and interrupted during exploration.
-Re-run it from inside this folder. Exploration already resolved every branch:
+`migrate-to-tanstack-start` is pushed and tracking `origin`, but `origin/main` is still
+the Next.js version — the PR is not open yet. The `gh` CLI is **not installed on this
+machine**, so `gh pr create` (and every workflow in `docs/agents/issue-tracker.md`) will
+fail until someone runs `brew install gh` and an interactive `gh auth login`. Until then,
+open PRs by hand at
+`https://github.com/emmyrlim/taggering-insight/pull/new/migrate-to-tanstack-start`.
 
-- **Section A (issue tracker)** → **GitHub**. Remote is `git@github.com:emmyrlim/taggering-insight.git`.
-  Leave the "PRs as a request surface" flag off.
-- **Section B (triage labels)** → **runs**; the `triage` skill is installed. Keep the five
-  default labels unless there's reason not to.
-- **Section C (domain docs)** → **single-context**. Not a monorepo: no `packages/`, no
-  `workspaces` field, and `pnpm-workspace.yaml` carries only `allowBuilds`.
-- **Step 4 (file to edit)** → this file. `CLAUDE.md` exists, so the skill must edit it and
-  must **not** create `AGENTS.md`.
+### 2. `pnpm check` has never passed
 
-The skill will want to seed `CONTEXT.md`. The only existing statement of product intent is
-`.cursorrules` (3 lines, reproduced under "What this is" above) — worth expanding by hand
-rather than accepting an empty template.
-
-### 2. Push the branch
-
-`migrate-to-tanstack-start` is committed but **unpushed**; `origin/main` is still the
-Next.js version. Push (and open a PR) once the migration has been reviewed.
+`prettier --check .` fails on seven files — `CLAUDE.md`, `README.md`, `package.json`,
+`tsconfig.json`, `prettier.config.js`, `src/routes/index.tsx`, `src/styles.css` — and has
+done since the migration commit `c95f4a0`; it is not fallout from any later change. Fix
+with a single `pnpm format` commit that touches nothing else, so the reformat stays
+reviewable. Note `check` is a real script in `package.json` but is missing from the
+Commands table above; add it when this is fixed.
 
 ## History
 
