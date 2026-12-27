@@ -10,15 +10,20 @@ The product intent (from `.cursorrules`): an LLM-powered app that derives "tags"
 card. It reads a custom or existing card plus a library of all other cards, then
 recommends cards that are **similar to** or **synergize with** it.
 
-Almost none of that is built yet. As of the TanStack migration the app is one route
-rendering a single random Scryfall card name. Treat the repo as a scaffold with a clear
-destination, not as a partial implementation to preserve.
+None of the LLM part is built yet: `src/modules/tagging/` still only renders a random
+Scryfall card name. Treat that module as a scaffold with a clear destination, not as a
+partial implementation to preserve.
+
+What is built is the **graph lab** (`src/modules/graph-lab/`): graph experiments on card
+data from Scryfall Tagger and EDHREC. The first is the neighbourhood explorer at
+`/explorer/<dataset>`. See `README.md` for what it does and where the data comes from.
 
 ## Stack
 
 TanStack Start 1.168 (Vite 8, SSR, server functions) · TanStack Router (file-based) ·
 TanStack Query, wired into the router context · React 19.2 · Tailwind v4 · TypeScript 6 ·
-ESLint + Prettier.
+ESLint + Prettier · Nitro (server output; picks the Vercel preset by itself when building
+there) · d3-force/d3-zoom on canvas for the graph lab · Vitest.
 
 Package manager is **pnpm** (`pnpm-lock.yaml`). `pnpm-workspace.yaml` exists but only
 carries `allowBuilds` for esbuild/lightningcss — this is **not** a monorepo.
@@ -33,9 +38,13 @@ carries `allowBuilds` for esbuild/lightningcss — this is **not** a monorepo.
 | `pnpm lint` | ESLint |
 | `pnpm format` | `prettier --write . && eslint --fix` |
 | `pnpm generate-routes` | `tsr generate` — regenerates `src/routeTree.gen.ts` |
+| `pnpm test` | Vitest, `test/**/*.test.ts` — graph core only (paths, similarity) |
+| `pnpm data` | Refetch every dataset into `public/data/`; ~700 slow, cached requests |
+| `pnpm distance <dataset> <A> <B>` | Distance between two nodes, from the command line |
 
-Run `typecheck`, `lint`, and `build` before calling work done. There are **no tests** and
-no test runner configured.
+Run `typecheck`, `lint`, `test`, and `build` before calling work done. `vitest.config.ts`
+is separate from `vite.config.ts` on purpose, so tests do not start the Start and Nitro
+plugins.
 
 If `pnpm dev` needs to be stopped, kill by port (`kill $(lsof -ti :3000)`) — the process
 command line is `node .../vite/bin/vite.js dev --port 3000`, so `pkill -f "vite dev"`
@@ -46,10 +55,13 @@ silently matches nothing.
 ```
 src/
   routes/                       file-based routes; __root.tsx is the document shell
-  modules/<feature>/            feature code — currently only `tagging/`
+  modules/<feature>/            feature code — `tagging/`, `graph-lab/`
   integrations/tanstack-query/  QueryClient + devtools wiring
   router.tsx                    router construction + SSR query integration
   routeTree.gen.ts              GENERATED — never edit by hand
+pipeline/                       scripts that build the datasets (run with tsx, not bundled)
+public/data/                    dataset snapshots, committed; the site is as fresh as these
+data/                           the pipelines' download cache, not committed
 ```
 
 - Path alias `#/*` → `./src/*` (`@/*` also resolves, but prefer `#/*`; it is the one
@@ -72,6 +84,15 @@ src/
   fails `pnpm install --frozen-lockfile` until you run a plain `pnpm install` to refresh
   the `specifier:` lines. That refresh leaves resolved versions untouched — a diff
   touching anything but `specifier:` lines means the range actually moved a version.
+- **The graph explorer is not React inside.** `GraphExplorer.tsx` loads the dataset and
+  hands an element to `mountExplorer()` (`explorer.ts`), which owns its DOM and canvas.
+  The URL search params only seed it; after that it reports changes and must not be
+  remounted by a re-render. Its route is `ssr: false`.
+- **`graph-lab.css` styles plain elements**, all nested under `.graph-lab`. Keep new rules
+  inside that block or they leak into the Tailwind pages.
+- **Do not add request volume to the EDHREC pipeline.** It reads undocumented JSON, one
+  request at a time, at most four per second, cached for a week. Never fetch EDHREC from
+  the browser or at build time.
 - Scryfall (`api.scryfall.com`) is public and keyless, so calling it from a `useQuery`
   in the browser is fine.
 - **LLM calls must not follow that pattern.** Put them behind a

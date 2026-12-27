@@ -10,33 +10,43 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ExplorerDatasetRouteImport } from './routes/explorer.$dataset'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ExplorerDatasetRoute = ExplorerDatasetRouteImport.update({
+  id: '/explorer/$dataset',
+  path: '/explorer/$dataset',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/explorer/$dataset': typeof ExplorerDatasetRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/explorer/$dataset': typeof ExplorerDatasetRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/explorer/$dataset': typeof ExplorerDatasetRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths: '/' | '/explorer/$dataset'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to: '/' | '/explorer/$dataset'
+  id: '__root__' | '/' | '/explorer/$dataset'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ExplorerDatasetRoute: typeof ExplorerDatasetRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +58,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/explorer/$dataset': {
+      id: '/explorer/$dataset'
+      path: '/explorer/$dataset'
+      fullPath: '/explorer/$dataset'
+      preLoaderRoute: typeof ExplorerDatasetRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ExplorerDatasetRoute: ExplorerDatasetRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

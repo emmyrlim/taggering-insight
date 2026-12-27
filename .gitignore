@@ -11,3 +11,6 @@ dist-ssr
 .vinxi
 __unconfig*
 todos.json
+.vercel
+# download cache of the data pipelines (the datasets themselves are in public/data)
+/data/
