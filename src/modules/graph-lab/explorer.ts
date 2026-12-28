@@ -1,18 +1,24 @@
+import { Connections } from './connections'
+import type { Group } from './connections'
 import type { Graph } from './core/graph'
 import { PathFinder } from './core/paths'
 import type { Metric, PathOptions, PathResult } from './core/paths'
 import { Similarity, jaccard, sharedNeighbors } from './core/similarity'
+import { lookOf } from './kinds'
+import { buildScene } from './scene'
+import type { Budget } from './scene'
 import { add, clear, fmt, h } from './ui/dom'
-import { ForceView, edgeKey } from './ui/forceView'
-import type { Shape, ViewNode } from './ui/forceView'
 import { createSearchBox } from './ui/search'
+import { StageView, cardImage, isMedium, isSmall } from './ui/stageView'
 
 /**
  * What the page address remembers. Nodes are written `<kind>:<key>`, e.g.
- * `tag:mana-rock`. Anything left out is at its default.
+ * `otag:mana-rock`. Anything left out is at its default.
  */
 export interface ExplorerSearch {
+  /** The node in the middle. */
   sel?: string
+  view?: 'distance'
   a?: string
   b?: string
   metric?: 'specific'
@@ -21,347 +27,415 @@ export interface ExplorerSearch {
 
 export interface ExplorerContext {
   search: ExplorerSearch
-  onSearchChange: (next: ExplorerSearch) => void
+  /** `replace` is false when the change is a step the Back button should undo. */
+  onSearchChange: (next: ExplorerSearch, replace: boolean) => void
 }
 
-/** Colour and shape follow the kind of thing, in every dataset. */
-const KIND_STYLE: Record<string, { cls: string; shape: Shape }> = {
-  card: { cls: 'kind-card', shape: 'circle' },
-  tag: { cls: 'kind-tag', shape: 'diamond' },
-  commander: { cls: 'kind-commander', shape: 'square' },
+export interface ExplorerHandle {
+  /** Follow the page address after a Back, a Forward or an edited link. */
+  sync: (search: ExplorerSearch) => void
+  destroy: () => void
 }
-const FALLBACK_STYLE = [KIND_STYLE.card, KIND_STYLE.tag, KIND_STYLE.commander]
 
 const HUB_LIMITS = [5000, 2000, 1000, 500, 200, 100, 50, 20, 10]
 const ROUTES_SHOWN = 6
+const TRAIL_LENGTH = 6
+const LIST_SHORT = 6
+const LIST_LONG = 200
 
 /**
- * Neighbourhood explorer: start from any node, grow the graph outward by
- * expanding nodes, and measure the distance between any two nodes.
+ * The explorer: one node in the middle with everything connected to it around
+ * it. Clicking any of those puts it in the middle instead. A second view
+ * measures the distance between two nodes and lays the routes out side by side.
  */
 export function mountExplorer(
   root: HTMLElement,
   g: Graph,
   ctx: ExplorerContext,
-): () => void {
+): ExplorerHandle {
+  const connections = new Connections(g)
   const finder = new PathFinder(g)
-  const similarity = new Similarity(g)
-  const style = g.kinds.map(
-    (k, i) => KIND_STYLE[k.id] ?? FALLBACK_STYLE[i % FALLBACK_STYLE.length],
-  )
-  const kindClass = (kind: number) => style[kind].cls
+  const kindClass = (kind: number) => lookOf(g.kinds[kind].id).cls
+  const swatch = (kind: number) =>
+    h('span', {
+      class: `swatch ${lookOf(g.kinds[kind].id).shape} ${kindClass(kind)}`,
+    })
   let maxDegreeInGraph = 0
   for (let v = 0; v < g.n; v++)
     maxDegreeInGraph = Math.max(maxDegreeInGraph, g.degree(v))
 
   // ------------------------------------------------------------------ state
-  /** Nodes on screen. `expanded` nodes have had their neighbours pulled in. */
-  const visible = new Map<number, { expanded: boolean }>()
-  let selected: number | null = null
+  let focus = startNode()
+  let mode: 'explore' | 'distance' = 'explore'
+  /** Where we have been, oldest first; the last entry is the focus. */
+  let trail: number[] = []
+  /** First node shown of each group around the focus, once paged through. */
+  let starts = new Map<string, number>()
+  /** Groups listed in full in the side panel. */
+  let opened = new Set<string>()
   let a: number | null = null
   let b: number | null = null
   let metric: Metric = 'hops'
   let maxDegree = Infinity
-  const allowKinds = g.kinds.map(() => true)
-  let expandBy = 40
+  /** Kinds a route may pass through. Two pictures that both have a window in them say little about two cards. */
+  const allowKinds = g.kinds.map((k) => k.id !== 'atag')
   let result: PathResult | null = null
   let activeRoute = 0
-  let neighborFilter = ''
-  /** True while the only thing on screen is the node the explorer opened on by itself. */
-  let pristine = false
-
-  const pathOptions = (): PathOptions => ({
-    metric,
-    maxDegree,
-    allowKinds,
-    k: ROUTES_SHOWN,
-  })
 
   // -------------------------------------------------------------------- dom
-  const canvas = h('canvas', { class: 'graph-canvas' })
-  const tooltip = h('div', { class: 'tooltip', hidden: true })
-  const legend = h('div', { class: 'legend' })
-  const emptyHint = h(
-    'div',
-    { class: 'empty-hint' },
-    'Search for a card or tag to start.',
-  )
-  const distanceBox = h('section', { class: 'panel-section' })
-  const selectionBox = h('section', { class: 'panel-section' })
-  const expandSelect = h(
-    'select',
-    {
-      'aria-label': 'How many neighbours to add per expansion',
-      onChange: () => {
-        expandBy = Number(expandSelect.value)
-      },
+  const view = new StageView(g, {
+    onTravel: travel,
+    onMore: ({ group, start, shown }) => {
+      const next = start + shown.length
+      starts.set(group.id, next < group.nodes.length ? next : 0)
+      drawStage()
     },
-    [20, 40, 80, 160, 400].map((n) =>
-      h(
-        'option',
-        { value: String(n), selected: n === expandBy },
-        `${n} per expand`,
-      ),
-    ),
-  )
+  })
+  const trailBox = h('nav', {
+    class: 'trail',
+    'aria-label': 'Where you have been',
+  })
+  const notice = h('p', { class: 'stage-notice', hidden: true })
+  const tabs = h('div', { class: 'segmented tabs', role: 'tablist' })
+  const body = h('div', { class: 'panel-body' })
 
   root.append(
     h(
       'div',
-      { class: 'explorer viz-root' },
+      { class: 'explorer' },
       h(
         'aside',
         { class: 'panel' },
-        h(
-          'section',
-          { class: 'panel-section' },
-          createSearchBox(g, {
-            placeholder: `Find a ${listOf(g.kinds.map((k) => k.label.toLowerCase()))}…`,
-            kindClass,
-            onPick: focus,
-          }),
-          h('p', { class: 'muted small' }, datasetSummary()),
-        ),
-        distanceBox,
-        selectionBox,
+        createSearchBox(g, {
+          placeholder: `Find a ${listOf(g.kinds.map((k) => k.label.toLowerCase()))}…`,
+          swatch,
+          onPick: travel,
+        }),
+        tabs,
+        body,
         h('p', { class: 'muted small attribution' }, g.meta.source),
       ),
-      h(
-        'div',
-        { class: 'canvas-wrap' },
-        canvas,
-        legend,
-        h(
-          'div',
-          { class: 'canvas-tools' },
-          expandSelect,
-          h('button', { type: 'button', onClick: () => view.refit() }, 'Fit'),
-          h(
-            'button',
-            {
-              type: 'button',
-              onClick: () => {
-                visible.clear()
-                selected = null
-                for (const v of [a, b])
-                  if (v !== null) visible.set(v, { expanded: false })
-                showRoutes()
-                render({ refit: true })
-              },
-            },
-            'Clear',
-          ),
-        ),
-        h(
-          'div',
-          { class: 'canvas-hint muted small' },
-          'Click a node to travel to it · double-click to expand · drag to move · scroll to zoom',
-        ),
-        emptyHint,
-        tooltip,
-      ),
+      h('div', { class: 'stage-wrap' }, view.root, trailBox, notice, legend()),
     ),
   )
 
-  // The view measures its parent, so it is created once the canvas is in the page.
-  const view = new ForceView(canvas, {
-    shapes: style.map((s) => s.shape),
-    colorVars: style.map((s) => `--${s.cls}`),
-    onHover: showTooltip,
-    onClick: (id) => {
-      pristine = false
-      selected = id
-      neighborFilter = ''
-      render()
-      // Travel to whatever was clicked; a click on empty space leaves the camera alone.
-      if (id !== null) view.centerOn(id)
-    },
-    onDblClick: (id) => {
-      pristine = false
-      expand(id)
-      selected = id
-      render()
-      view.centerOn(id)
-    },
-  })
-
   // ---------------------------------------------------------------- actions
-  function datasetSummary(): string {
-    const parts = g.kinds.map(
-      (k, i) => `${fmt.format(g.kindCounts[i])} ${k.plural.toLowerCase()}`,
-    )
-    return `${parts.join(', ')}, ${fmt.format(g.m)} links`
-  }
-
-  /** Neighbours of v, strongest link first where the dataset has link strengths, otherwise most popular first. */
-  function rankedNeighbors(v: number): number[] {
-    const nb = g.neighbors(v)
-    const { weights } = g
-    if (!weights)
-      return Array.from(nb).sort((x, y) => g.pop[y] - g.pop[x] || x - y)
-    const start = g.offsets[v]
-    return Array.from(nb.keys())
-      .sort(
-        (i, j) =>
-          weights[start + j] - weights[start + i] ||
-          g.pop[nb[j]] - g.pop[nb[i]],
-      )
-      .map((i) => nb[i])
-  }
-
-  function linkStrength(v: number, u: number): number | null {
-    if (!g.weights) return null
-    const nb = g.neighbors(v)
-    let lo = 0
-    let hi = nb.length - 1
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1
-      if (nb[mid] === u) return g.weights[g.offsets[v] + mid]
-      if (nb[mid] < u) lo = mid + 1
-      else hi = mid - 1
+  /** Put v in the middle. */
+  function travel(v: number): void {
+    mode = 'explore'
+    if (v !== focus) {
+      starts = new Map()
+      opened = new Set()
     }
-    return null
-  }
-
-  /** Pull in up to `expandBy` more neighbours of v, most popular first. */
-  function expand(v: number): void {
-    const state = visible.get(v) ?? { expanded: false }
-    state.expanded = true
-    visible.set(v, state)
-    let added = 0
-    for (const u of rankedNeighbors(v)) {
-      if (added >= expandBy) break
-      if (visible.has(u)) continue
-      visible.set(u, { expanded: false })
-      added++
-    }
-  }
-
-  function focus(v: number): void {
-    pristine = false
-    expand(v)
-    selected = v
-    neighborFilter = ''
-    render({ refit: true })
-  }
-
-  function reveal(v: number): void {
-    pristine = false
-    if (!visible.has(v)) visible.set(v, { expanded: false })
-    selected = v
-    neighborFilter = ''
-    render()
-    view.centerOn(v)
-  }
-
-  function remove(v: number): void {
-    visible.delete(v)
-    if (selected === v) selected = null
-    // Drop leaves that were only there because of v.
-    for (const [u, state] of [...visible]) {
-      if (state.expanded || u === a || u === b || u === selected) continue
-      let linked = false
-      for (const w of g.neighbors(u)) {
-        if (visible.has(w)) {
-          linked = true
-          break
-        }
-      }
-      if (!linked) visible.delete(u)
-    }
-    showRoutes()
-    render()
+    focus = v
+    render('push')
   }
 
   function setEndpoint(which: 'a' | 'b', v: number | null): void {
-    // Measuring straight away: the auto-opened starting node would only be clutter.
-    if (pristine && v !== null) {
-      visible.clear()
-      selected = null
-    }
-    pristine = false
     if (which === 'a') a = v
     else b = v
-    if (v !== null && !visible.has(v)) visible.set(v, { expanded: false })
     measure()
-    render({ refit: v !== null })
+    render('replace')
   }
 
   function measure(): void {
     activeRoute = 0
-    result = a !== null && b !== null ? finder.find(a, b, pathOptions()) : null
+    const options: PathOptions = {
+      metric,
+      maxDegree,
+      allowKinds,
+      k: ROUTES_SHOWN,
+    }
+    result = a !== null && b !== null ? finder.find(a, b, options) : null
     // "Fewest hops" lists only routes of the minimum length; longer detours are noise there.
     if (result && metric === 'hops')
       result.paths = result.paths.filter((p) => p.hops === result!.hops)
-    showRoutes()
   }
 
-  /** Make sure every node on the listed routes is on screen. */
-  function showRoutes(): void {
-    if (!result) return
-    for (const path of result.paths) {
-      for (const v of path.nodes)
-        if (!visible.has(v)) visible.set(v, { expanded: false })
-    }
+  /** The dataset's nominated node, or the most popular one. */
+  function startNode(): number {
+    const nominated = deref(g.meta.start)
+    if (nominated !== null) return nominated
+    let top = 0
+    for (let v = 1; v < g.n; v++) if (g.pop[v] > g.pop[top]) top = v
+    return top
   }
 
   // -------------------------------------------------------------- rendering
-  function render(opts: { refit?: boolean } = {}): void {
-    syncView(opts.refit)
-    renderDistance()
-    renderSelection()
-    renderLegend()
-    emptyHint.hidden = visible.size > 0
-    writeSearch()
+  function render(history: 'push' | 'replace' | 'none'): void {
+    // Going back along the trail shortens it again.
+    const at = trail.lastIndexOf(focus)
+    trail = at >= 0 ? trail.slice(0, at + 1) : [...trail, focus]
+    drawStage()
+    renderTabs()
+    clear(body)
+    if (mode === 'explore') renderFocus()
+    else renderDistance()
+    renderTrail()
+    if (history !== 'none') writeSearch(history === 'replace')
   }
 
-  function syncView(refit?: boolean): void {
-    const nodes: ViewNode[] = []
-    const links: [number, number][] = []
-    for (const [v, state] of visible) {
-      nodes.push({
-        id: v,
-        kind: g.kind[v],
-        label: g.label[v],
-        r: 3.5 + 1.05 * Math.log2(1 + g.degree(v)),
-        expanded: state.expanded,
-        anchor: v === a || v === b,
-      })
-      // Every real link between two visible nodes is drawn, not just the ones that were clicked through.
-      const nb = g.neighbors(v)
-      if (nb.length < visible.size) {
-        for (const u of nb) if (u > v && visible.has(u)) links.push([v, u])
-      } else {
-        for (const u of visible.keys())
-          if (u > v && g.hasEdge(v, u)) links.push([v, u])
-      }
-    }
-    view.setData(nodes, links, { refit })
+  /** How much fits around the focus without crowding. */
+  function budget(): Budget {
+    const { w, h: height } = view.size
+    const area = w * height
+    if (isSmall(view.size)) return { cards: 4, tags: 3, ghosts: 1 }
+    if (isMedium(view.size)) return { cards: 8, tags: 5, ghosts: 2 }
+    if (area < 850_000) return { cards: 12, tags: 6, ghosts: 2 }
+    return { cards: 16, tags: 8, ghosts: 3 }
+  }
 
-    const pathNodes = new Set<number>()
-    const pathEdges = new Set<string>()
-    const route = result?.paths[activeRoute]
-    if (route) {
-      route.nodes.forEach((v, i) => {
-        pathNodes.add(v)
-        if (i > 0) pathEdges.add(edgeKey(route.nodes[i - 1], v))
-      })
+  function drawStage(): void {
+    notice.hidden = true
+    if (mode === 'explore') {
+      const cameFrom = trail.at(trail.lastIndexOf(focus) - 1)
+      view.showFocus(
+        buildScene(
+          connections,
+          focus,
+          budget(),
+          starts,
+          trail.length > 1 ? (cameFrom ?? null) : null,
+        ),
+      )
+      return
     }
-    view.setHighlight({ selected, a, b, pathNodes, pathEdges })
+    if (a !== null && b !== null && result && result.paths.length > 0) {
+      view.showRoutes({
+        a,
+        b,
+        routes: result.paths.map((p) => p.nodes),
+        active: activeRoute,
+      })
+      return
+    }
+    view.showRoutes({
+      a: a ?? -1,
+      b: b ?? -1,
+      routes: [a, b].filter((v) => v !== null).map((v) => [v]),
+      active: 0,
+    })
+    notice.hidden = false
+    notice.textContent =
+      a === null || b === null
+        ? 'Pick a start and an end on the left.'
+        : 'No route between these two under the current settings.'
+  }
+
+  function renderTabs(): void {
+    clear(tabs)
+    const tab = (value: typeof mode, label: string) =>
+      h(
+        'button',
+        {
+          type: 'button',
+          role: 'tab',
+          class: mode === value ? 'active' : '',
+          'aria-selected': mode === value ? 'true' : 'false',
+          onClick: () => {
+            if (mode === value) return
+            mode = value
+            render('push')
+          },
+        },
+        label,
+      )
+    tabs.append(tab('explore', 'Explore'), tab('distance', 'Distance'))
+  }
+
+  function renderTrail(): void {
+    clear(trailBox)
+    const steps = mode === 'explore' ? trail.slice(-TRAIL_LENGTH) : []
+    trailBox.hidden = steps.length < 2
+    steps.forEach((v, i) => {
+      if (i > 0)
+        trailBox.append(
+          h('span', { class: 'arrow', 'aria-hidden': 'true' }, '›'),
+        )
+      trailBox.append(
+        i === steps.length - 1
+          ? h('span', { class: 'here' }, g.label[v])
+          : h(
+              'button',
+              { type: 'button', onClick: () => travel(v) },
+              g.label[v],
+            ),
+      )
+    })
+  }
+
+  function legend(): HTMLElement {
+    const line = (cls: string, text: string) =>
+      h(
+        'span',
+        { class: 'legend-item' },
+        h('i', { class: `line ${cls}` }),
+        text,
+      )
+    return h(
+      'div',
+      { class: 'legend' },
+      g.kinds.map((k, i) =>
+        h('span', { class: 'legend-item' }, swatch(i), k.plural),
+      ),
+      line('solid', 'linked'),
+      line('dashed', 'often together'),
+      line('faint', 'where it leads next'),
+    )
   }
 
   function chip(v: number, onClick?: () => void): HTMLElement {
     return h(
       onClick ? 'button' : 'span',
-      {
-        class: 'chip',
-        type: onClick ? 'button' : null,
-        onClick,
-        title: `${g.kindOf(v).label} · ${fmt.format(g.degree(v))} links`,
-      },
-      h('span', { class: `swatch ${kindClass(g.kind[v])}` }),
+      { class: 'chip', type: onClick ? 'button' : null, onClick },
+      swatch(g.kind[v]),
       g.label[v],
     )
+  }
+
+  // ------------------------------------------------------------- side panel
+  function renderFocus(): void {
+    const kind = g.kindOf(focus)
+    const image = cardImage(g, focus, 'normal')
+    const alt = g.alt?.[focus]
+    const info = g.info?.[focus]
+    const url = g.url?.[focus]
+    add(
+      body,
+      h(
+        'header',
+        { class: `focus-head ${kindClass(g.kind[focus])}` },
+        image &&
+          h('img', {
+            src: image,
+            alt: '',
+            onError: (e: Event) => (e.target as HTMLElement).remove(),
+          }),
+        h(
+          'div',
+          null,
+          h('h2', null, g.label[focus]),
+          h('p', { class: 'kind-line' }, swatch(g.kind[focus]), kind.label),
+          info && h('p', { class: 'small' }, info),
+          alt && h('p', { class: 'muted small' }, `Also called ${alt}`),
+          url &&
+            h(
+              'a',
+              {
+                class: 'small',
+                href: url,
+                target: '_blank',
+                rel: 'noopener noreferrer',
+              },
+              `Open on ${siteName(url)} ↗`,
+            ),
+        ),
+      ),
+      h(
+        'button',
+        {
+          type: 'button',
+          onClick: () => {
+            a = focus
+            if (b === focus) b = null
+            mode = 'distance'
+            measure()
+            render('push')
+          },
+        },
+        'Measure distance from here',
+      ),
+      connections.of(focus).map(renderGroup),
+    )
+  }
+
+  /** One group as a list: the first few, or all of it with a filter. */
+  function renderGroup(group: Group): HTMLElement {
+    const section = h('section', { class: 'group' })
+    const fill = () => {
+      clear(section)
+      const open = opened.has(group.id)
+      const list = h('ul', { class: 'links' })
+      const note = h('p', { class: 'muted small' })
+      const show = (query: string) => {
+        const q = query.trim().toLowerCase()
+        const matches = q
+          ? group.nodes.filter((u) => g.label[u].toLowerCase().includes(q))
+          : group.nodes
+        const shown = matches.slice(0, open ? LIST_LONG : LIST_SHORT)
+        clear(list)
+        for (const u of shown) list.append(h('li', null, linkRow(group, u)))
+        note.hidden = !open || matches.length <= shown.length
+        note.textContent = `First ${fmt.format(shown.length)} of ${fmt.format(matches.length)}. Filter to find the rest.`
+      }
+      show('')
+      const hidden = group.nodes.length - LIST_SHORT
+      add(
+        section,
+        h(
+          'h3',
+          null,
+          group.title,
+          group.relation !== 'beside' &&
+            h('span', { class: 'muted num' }, fmt.format(group.nodes.length)),
+        ),
+        open &&
+          group.nodes.length > 20 &&
+          h('input', {
+            type: 'search',
+            class: 'filter',
+            placeholder: 'Filter…',
+            'aria-label': `Filter ${group.title}`,
+            onInput: (e: Event) => show((e.target as HTMLInputElement).value),
+          }),
+        list,
+        note,
+        hidden > 0 &&
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'quiet',
+              onClick: () => {
+                if (open) opened.delete(group.id)
+                else opened.add(group.id)
+                fill()
+              },
+            },
+            open ? 'Show fewer' : `Show ${fmt.format(hidden)} more`,
+          ),
+      )
+    }
+    fill()
+    return section
+  }
+
+  function linkRow(group: Group, u: number): HTMLElement {
+    const strength = group.relation === 'link' ? linkStrength(focus, u) : null
+    return h(
+      'button',
+      {
+        type: 'button',
+        class: 'link-row',
+        onClick: () => travel(u),
+        onPointerenter: () => view.hover(u),
+        onPointerleave: () => view.hover(null),
+      },
+      swatch(g.kind[u]),
+      h('span', { class: 'link-label' }, g.label[u]),
+      strength !== null &&
+        h(
+          'span',
+          { class: 'muted num', title: g.meta.weightLabel ?? 'link strength' },
+          `${Math.round(strength * 100)}%`,
+        ),
+    )
+  }
+
+  function linkStrength(v: number, u: number): number | null {
+    if (!g.weights) return null
+    const at = g.neighbors(v).indexOf(u)
+    return at < 0 ? null : g.weights[g.offsets[v] + at]
   }
 
   function endpointSlot(which: 'a' | 'b'): HTMLElement {
@@ -374,7 +448,7 @@ export function mountExplorer(
         badge,
         createSearchBox(g, {
           placeholder: which === 'a' ? 'From…' : 'To…',
-          kindClass,
+          swatch,
           onPick: (picked) => setEndpoint(which, picked),
         }),
       )
@@ -383,7 +457,7 @@ export function mountExplorer(
       'div',
       { class: 'endpoint' },
       badge,
-      chip(v, () => reveal(v)),
+      chip(v, () => travel(v)),
       h(
         'button',
         {
@@ -398,7 +472,6 @@ export function mountExplorer(
   }
 
   function renderDistance(): void {
-    clear(distanceBox)
     const hubSelect = h(
       'select',
       {
@@ -407,7 +480,7 @@ export function mountExplorer(
           maxDegree =
             hubSelect.value === 'inf' ? Infinity : Number(hubSelect.value)
           measure()
-          render()
+          render('replace')
         },
       },
       h(
@@ -434,15 +507,14 @@ export function mountExplorer(
           onChange: () => {
             metric = value
             measure()
-            render()
+            render('replace')
           },
         }),
         label,
       )
 
     add(
-      distanceBox,
-      h('h2', null, 'Distance'),
+      body,
       endpointSlot('a'),
       endpointSlot('b'),
       h(
@@ -480,7 +552,7 @@ export function mountExplorer(
                 onChange: (e: Event) => {
                   allowKinds[i] = (e.target as HTMLInputElement).checked
                   measure()
-                  render()
+                  render('replace')
                 },
               }),
               k.plural.toLowerCase(),
@@ -490,17 +562,17 @@ export function mountExplorer(
     )
 
     if (a === null || b === null) {
-      distanceBox.append(
+      body.append(
         h(
           'p',
           { class: 'muted small' },
-          'Pick two nodes (cards, tags, or one of each) to measure how far apart they are.',
+          'Pick any two things, cards or tags, to see how far apart they are and what connects them.',
         ),
       )
       return
     }
     if (!result || result.paths.length === 0) {
-      distanceBox.append(
+      body.append(
         h(
           'p',
           { class: 'result-empty' },
@@ -539,15 +611,17 @@ export function mountExplorer(
         h('span', null, 'bits'),
       ),
     ]
-    distanceBox.append(h('div', { class: 'stats' }, facts))
+    body.append(h('div', { class: 'stats' }, facts))
 
     if (g.kind[a] === g.kind[b] && a !== b) {
-      const shared = sharedNeighbors(g, a, b).length
-      distanceBox.append(
+      // Only what a route may pass through, so that this agrees with the distance.
+      const counts = (kind: number) => allowKinds[kind]
+      const shared = sharedNeighbors(g, a, b, counts).length
+      body.append(
         h(
           'p',
           { class: 'small' },
-          `${fmt.format(shared)} shared ${shared === 1 ? 'link' : 'links'} · overlap ${(jaccard(g, a, b) * 100).toFixed(1)}% · similarity ${similarity.between(a, b).toFixed(2)}`,
+          `${fmt.format(shared)} shared ${shared === 1 ? 'link' : 'links'} · overlap ${(jaccard(g, a, b, counts) * 100).toFixed(1)}% · similarity ${new Similarity(g, counts).between(a, b).toFixed(2)}`,
         ),
       )
     }
@@ -568,13 +642,13 @@ export function mountExplorer(
             tabIndex: 0,
             onClick: () => {
               activeRoute = i
-              render()
+              render('replace')
             },
             onKeydown: (e: KeyboardEvent) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault()
                 activeRoute = i
-                render()
+                render('replace')
               }
             },
           },
@@ -588,7 +662,7 @@ export function mountExplorer(
       )
     })
     const more = metric === 'hops' && result.shortestCount > result.paths.length
-    distanceBox.append(
+    body.append(
       h(
         'h3',
         null,
@@ -607,438 +681,89 @@ export function mountExplorer(
     )
   }
 
-  function renderSelection(): void {
-    clear(selectionBox)
-    if (selected === null) {
-      selectionBox.append(
-        h('h2', null, 'Selected'),
-        h(
-          'p',
-          { class: 'muted small' },
-          'Click a node to see what it links to.',
-        ),
-      )
-      return
-    }
-    const v = selected
-    const kind = g.kindOf(v)
-    const state = visible.get(v)
-    const degree = g.degree(v)
-    const neighbors = rankedNeighbors(v)
-    const hiddenCount = neighbors.reduce(
-      (count, u) => count + (visible.has(u) ? 0 : 1),
-      0,
-    )
-    const img = g.img?.[v]
-    const url = g.url?.[v]
-    const info = g.info?.[v]
-
-    selectionBox.append(
-      h('h2', null, 'Selected'),
-      h(
-        'div',
-        { class: 'selected-head' },
-        img &&
-          h('img', {
-            class: 'card-img',
-            src: img,
-            alt: '',
-            loading: 'lazy',
-            onError: (e: Event) => (e.target as HTMLElement).remove(),
-          }),
-        h(
-          'div',
-          null,
-          h(
-            'div',
-            { class: 'selected-title' },
-            h('span', { class: `swatch ${kindClass(g.kind[v])}` }),
-            g.label[v],
-          ),
-          h(
-            'div',
-            { class: 'muted small' },
-            `${kind.label} · ${fmt.format(degree)} ${degree === 1 ? 'link' : 'links'}`,
-          ),
-          info && h('div', { class: 'small info' }, info),
-          url &&
-            h(
-              'a',
-              {
-                class: 'small',
-                href: url,
-                target: '_blank',
-                rel: 'noopener noreferrer',
-              },
-              'Open source page ↗',
-            ),
-        ),
-      ),
-      h(
-        'div',
-        { class: 'row wrap' },
-        h(
-          'button',
-          {
-            type: 'button',
-            disabled: hiddenCount === 0,
-            onClick: () => {
-              expand(v)
-              render()
-              view.centerOn(v)
-            },
-          },
-          hiddenCount === 0
-            ? 'Fully expanded'
-            : state?.expanded
-              ? `Show ${Math.min(expandBy, hiddenCount)} more`
-              : 'Expand',
-        ),
-        h(
-          'button',
-          { type: 'button', onClick: () => setEndpoint('a', v) },
-          'Set as A',
-        ),
-        h(
-          'button',
-          { type: 'button', onClick: () => setEndpoint('b', v) },
-          'Set as B',
-        ),
-        h('button', { type: 'button', onClick: () => remove(v) }, 'Hide'),
-      ),
-    )
-
-    // Links
-    const filterInput = h('input', {
-      type: 'search',
-      class: 'filter',
-      placeholder: 'Filter links…',
-      value: neighborFilter,
-      'aria-label': 'Filter links',
-      onInput: () => {
-        neighborFilter = filterInput.value
-        fillLinks()
-      },
-    })
-    const linkList = h('ul', { class: 'links' })
-    const linkNote = h('p', { class: 'muted small' })
-    const strengthCell = (from: number, to: number) => {
-      const w = linkStrength(from, to)
-      return (
-        w !== null &&
-        h(
-          'span',
-          {
-            class: 'num strength',
-            title: `Link strength: ${g.meta.weightLabel ?? 'weight'}`,
-          },
-          `${Math.round(w * 100)}%`,
-        )
-      )
-    }
-    const fillLinks = () => {
-      clear(linkList)
-      const q = neighborFilter.trim().toLowerCase()
-      const matches = q
-        ? neighbors.filter((u) => g.label[u].toLowerCase().includes(q))
-        : neighbors
-      for (const u of matches.slice(0, 200)) {
-        linkList.append(
-          h(
-            'li',
-            null,
-            h(
-              'button',
-              {
-                type: 'button',
-                class: `link-row${visible.has(u) ? '' : ' off'}`,
-                onClick: () => reveal(u),
-                title: visible.has(u) ? 'Select' : 'Add to the graph',
-              },
-              h('span', { class: `swatch ${kindClass(g.kind[u])}` }),
-              h('span', { class: 'link-label' }, g.label[u]),
-              strengthCell(v, u),
-              h(
-                'span',
-                { class: 'muted num', title: 'Links this node has in total' },
-                fmt.format(g.degree(u)),
-              ),
-            ),
-          ),
-        )
-      }
-      linkNote.textContent =
-        matches.length > 200
-          ? `Showing 200 of ${fmt.format(matches.length)}. Filter to narrow down.`
-          : matches.length === 0
-            ? 'Nothing matches.'
-            : ''
-      linkNote.hidden = linkNote.textContent === ''
-    }
-    fillLinks()
-    add(
-      selectionBox,
-      h(
-        'h3',
-        null,
-        `Links (${fmt.format(degree)})`,
-        hiddenCount > 0 &&
-          h(
-            'span',
-            { class: 'muted small' },
-            ` · ${fmt.format(degree - hiddenCount)} on screen`,
-          ),
-      ),
-      h(
-        'p',
-        { class: 'muted small' },
-        g.weights
-          ? `Strongest first (${g.meta.weightLabel ?? 'link strength'}); the grey number is how many links that node has.`
-          : 'Most popular first; the number is how many links that node has.',
-      ),
-      degree > 12 && filterInput,
-      linkList,
-      linkNote,
-    )
-
-    // Most similar nodes of the same kind
-    const hits = similarity
-      .similar(v, 60)
-      .filter((hit) => g.kind[hit.node] === g.kind[v])
-      .slice(0, 8)
-    if (hits.length > 0) {
-      selectionBox.append(
-        h(
-          'h3',
-          {
-            title:
-              'Ranked by shared links, with rare links counting for more than common ones.',
-          },
-          `Most similar ${kind.plural.toLowerCase()}`,
-        ),
-        h(
-          'ul',
-          { class: 'links' },
-          hits.map((hit) =>
-            h(
-              'li',
-              null,
-              h(
-                'button',
-                {
-                  type: 'button',
-                  class: `link-row${visible.has(hit.node) ? '' : ' off'}`,
-                  onClick: () => reveal(hit.node),
-                },
-                h('span', { class: `swatch ${kindClass(g.kind[hit.node])}` }),
-                h('span', { class: 'link-label' }, g.label[hit.node]),
-                h(
-                  'span',
-                  { class: 'muted num' },
-                  `${hit.shared} shared · ${hit.score.toFixed(2)}`,
-                ),
-              ),
-            ),
-          ),
-        ),
-      )
-    }
-
-    selectionBox.append(renderReach(v))
-  }
-
-  /** How much of the graph sits at each hop distance from v. */
-  function renderReach(v: number): HTMLElement {
-    const dist = finder.hopDistances(v, pathOptions())
-    const rows: number[][] = []
-    let unreachable = 0
-    for (let u = 0; u < g.n; u++) {
-      const d = dist[u]
-      if (d <= 0) {
-        if (d < 0) unreachable++
-        continue
-      }
-      while (rows.length < d) rows.push(g.kinds.map(() => 0))
-      rows[d - 1][g.kind[u]]++
-    }
-    const table = h(
-      'table',
-      { class: 'reach' },
-      h(
-        'thead',
-        null,
-        h(
-          'tr',
-          null,
-          h('th', null, 'Hops'),
-          g.kinds.map((k) => h('th', null, k.plural)),
-        ),
-      ),
-      h(
-        'tbody',
-        null,
-        rows.map((row, i) =>
-          h(
-            'tr',
-            null,
-            h('th', null, String(i + 1)),
-            row.map((count, k) =>
-              h(
-                'td',
-                null,
-                count > 0 &&
-                  h('span', {
-                    class: `bar ${kindClass(k)}`,
-                    style: `width:${Math.max(2, (count / g.kindCounts[k]) * 100)}%`,
-                  }),
-                h(
-                  'span',
-                  { class: 'num' },
-                  count > 0 ? fmt.format(count) : '·',
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    )
-    return h(
-      'div',
-      null,
-      h(
-        'h3',
-        {
-          title:
-            'How many nodes sit at each distance from this one, under the current pass-through settings.',
-        },
-        'Reach',
-      ),
-      table,
-      unreachable > 0 &&
-        h(
-          'p',
-          { class: 'muted small' },
-          `${fmt.format(unreachable)} not reachable.`,
-        ),
-    )
-  }
-
-  function renderLegend(): void {
-    clear(legend)
-    const counts = g.kinds.map(() => 0)
-    for (const v of visible.keys()) counts[g.kind[v]]++
-    g.kinds.forEach((k, i) => {
-      legend.append(
-        h(
-          'span',
-          { class: 'legend-item' },
-          h('span', { class: `swatch ${kindClass(i)}` }),
-          h('span', null, k.plural),
-          h('span', { class: 'muted' }, `${fmt.format(counts[i])} shown`),
-        ),
-      )
-    })
-  }
-
-  function showTooltip(
-    id: number | null,
-    clientX: number,
-    clientY: number,
-  ): void {
-    if (id === null) {
-      tooltip.hidden = true
-      return
-    }
-    if (tooltip.dataset.node !== String(id)) {
-      tooltip.dataset.node = String(id)
-      clear(tooltip)
-      const img = g.img?.[id]
-      const info = g.info?.[id]
-      add(
-        tooltip,
-        img &&
-          h('img', {
-            src: img,
-            alt: '',
-            onError: (e: Event) => (e.target as HTMLElement).remove(),
-          }),
-        h(
-          'div',
-          null,
-          h('strong', null, g.label[id]),
-          h(
-            'div',
-            { class: 'muted' },
-            `${g.kindOf(id).label} · ${fmt.format(g.degree(id))} links`,
-          ),
-          info && h('div', { class: 'info' }, info),
-        ),
-      )
-    }
-    tooltip.hidden = false
-    const wrap = canvas.parentElement!.getBoundingClientRect()
-    const x = clientX - wrap.left + 14
-    const y = clientY - wrap.top + 14
-    tooltip.style.left = `${Math.min(x, wrap.width - tooltip.offsetWidth - 8)}px`
-    tooltip.style.top = `${Math.min(y, wrap.height - tooltip.offsetHeight - 8)}px`
-  }
-
   // -------------------------------------------------------------- url state
-  const ref = (v: number) => `${g.kindOf(v).id}:${g.key[v]}`
-  const deref = (value: string | undefined): number | null => {
+  function ref(v: number): string {
+    return `${g.kindOf(v).id}:${g.key[v]}`
+  }
+
+  function deref(value: string | undefined): number | null {
     if (!value) return null
     const at = value.indexOf(':')
-    return g.byKey(value.slice(0, at), value.slice(at + 1)) ?? null
+    const [kind, key] = [value.slice(0, at), value.slice(at + 1)]
+    // `tag:` is how oracle tags were written before art tags were added.
+    return (
+      g.byKey(kind, key) ??
+      (kind === 'tag' ? g.byKey('otag', key) : undefined) ??
+      null
+    )
   }
 
-  function writeSearch(): void {
-    const next: ExplorerSearch = {}
-    if (selected !== null) next.sel = ref(selected)
+  /** Addresses we asked for and have not seen come back yet; those are not news. */
+  const pending: string[] = []
+
+  function currentSearch(): ExplorerSearch {
+    const next: ExplorerSearch = { sel: ref(focus) }
+    if (mode === 'distance') next.view = 'distance'
     if (a !== null) next.a = ref(a)
     if (b !== null) next.b = ref(b)
     if (metric === 'specific') next.metric = metric
     if (maxDegree !== Infinity) next.hub = maxDegree
-    ctx.onSearchChange(next)
+    return next
+  }
+
+  function writeSearch(replace: boolean): void {
+    const next = currentSearch()
+    pending.push(fingerprint(next))
+    ctx.onSearchChange(next, replace)
+  }
+
+  function readSearch(search: ExplorerSearch): void {
+    const next = deref(search.sel) ?? startNode()
+    if (next !== focus) {
+      starts = new Map()
+      opened = new Set()
+    }
+    focus = next
+    a = deref(search.a)
+    b = deref(search.b)
+    metric = search.metric ?? 'hops'
+    maxDegree = search.hub ?? Infinity
+    const measuring = a !== null && b !== null && !search.sel
+    mode = search.view ?? (measuring ? 'distance' : 'explore')
+    measure()
   }
 
   // ------------------------------------------------------------------ start
-  a = deref(ctx.search.a)
-  b = deref(ctx.search.b)
-  metric = ctx.search.metric ?? 'hops'
-  maxDegree = ctx.search.hub ?? Infinity
-  for (const v of [a, b]) if (v !== null) visible.set(v, { expanded: false })
-  measure()
-  const start = deref(ctx.search.sel)
-  if (start !== null) {
-    expand(start)
-    selected = start
-  } else if (a === null && b === null) {
-    // Nothing asked for: open on the dataset's nominated node, or the most popular node of the first kind.
-    let top = deref(g.meta.start) ?? -1
-    if (top < 0) {
-      for (let v = 0; v < g.n; v++)
-        if (g.kind[v] === 0 && (top < 0 || g.pop[v] > g.pop[top])) top = v
-    }
-    if (top >= 0) {
-      expand(top)
-      selected = top
-      pristine = true
-    }
-  }
-  render({ refit: true })
+  readSearch(ctx.search)
+  render('replace')
 
-  // Handle for tests and for poking at the graph from the browser console.
-  ;(window as unknown as Record<string, unknown>).__lab = {
-    graph: g,
-    finder,
-    similarity,
-    view,
+  return {
+    sync: (search) => {
+      const print = fingerprint(search)
+      const known = pending.indexOf(print)
+      if (known >= 0) {
+        pending.splice(0, known + 1)
+        return
+      }
+      if (print === fingerprint(currentSearch())) return
+      readSearch(search)
+      render('none')
+    },
+    destroy: () => {
+      view.destroy()
+      clear(root)
+    },
   }
+}
 
-  return () => {
-    view.destroy()
-    clear(root)
-  }
+function fingerprint(s: ExplorerSearch): string {
+  return JSON.stringify([s.sel, s.view, s.a, s.b, s.metric, s.hub])
+}
+
+function siteName(url: string): string {
+  const host = new URL(url).hostname
+  if (host.startsWith('tagger.')) return 'Tagger'
+  return host.includes('edhrec') ? 'EDHREC' : 'Scryfall'
 }
 
 /** "card or tag", "card, theme or commander" */

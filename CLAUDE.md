@@ -15,7 +15,7 @@ Scryfall card name. Treat that module as a scaffold with a clear destination, no
 partial implementation to preserve.
 
 What is built is the **graph lab** (`src/modules/graph-lab/`): graph experiments on card
-data from Scryfall Tagger and EDHREC. The first is the neighbourhood explorer at
+data from Scryfall Tagger and EDHREC. The first is the graph explorer at
 `/explorer/<dataset>`. See `README.md` for what it does and where the data comes from.
 
 ## Stack
@@ -23,7 +23,7 @@ data from Scryfall Tagger and EDHREC. The first is the neighbourhood explorer at
 TanStack Start 1.170 (Vite 8, SSR, server functions) · TanStack Router (file-based) ·
 TanStack Query, wired into the router context · React 19.2 · Tailwind v4 · TypeScript 6 ·
 ESLint + Prettier · Nitro (server output; picks the Vercel preset by itself when building
-there) · d3-force/d3-zoom on canvas for the graph lab · Vitest.
+there) · HTML nodes over SVG links with d3-zoom for the graph lab · Vitest.
 
 Package manager is **pnpm** (`pnpm-lock.yaml`). `pnpm-workspace.yaml` exists but only
 carries `allowBuilds` for esbuild/lightningcss — this is **not** a monorepo.
@@ -38,7 +38,7 @@ carries `allowBuilds` for esbuild/lightningcss — this is **not** a monorepo.
 | `pnpm lint` | ESLint |
 | `pnpm format` | `prettier --write . && eslint --fix` |
 | `pnpm generate-routes` | `tsr generate` — regenerates `src/routeTree.gen.ts` |
-| `pnpm test` | Vitest, `test/**/*.test.ts` — graph core only (paths, similarity) |
+| `pnpm test` | Vitest, `test/**/*.test.ts` — graph core and explorer scenes/layout, no DOM |
 | `pnpm data` | Refetch every dataset into `public/data/`; ~700 slow, cached requests |
 | `pnpm distance <dataset> <A> <B>` | Distance between two nodes, from the command line |
 
@@ -85,9 +85,18 @@ data/                           the pipelines' download cache, not committed
   the `specifier:` lines. That refresh leaves resolved versions untouched — a diff
   touching anything but `specifier:` lines means the range actually moved a version.
 - **The graph explorer is not React inside.** `GraphExplorer.tsx` loads the dataset and
-  hands an element to `mountExplorer()` (`explorer.ts`), which owns its DOM and canvas.
-  The URL search params only seed it; after that it reports changes and must not be
-  remounted by a re-render. Its route is `ssr: false`.
+  hands an element to `mountExplorer()` (`explorer.ts`), which owns its DOM. It reports
+  every change to the URL search params (pushing history when the middle node changes) and
+  follows them through `sync()` on Back/Forward; a re-render must not remount it. Its route
+  is `ssr: false`.
+- **Clicking a node re-centres the content, not the camera.** The clicked node becomes the
+  focus and the ring is rebuilt around it. Do not bring back a persistent force layout that
+  pans; that was tried and was not what the project owner wanted.
+- **Node colours live in `graph-lab.css`** (`--card`, `--otag`, `--atag`, `--commander`) and
+  are chosen to stay apart for colour-blind readers on the dark stage; shape repeats the
+  distinction. A new kind needs an entry in `kinds.ts` and a colour checked the same way.
+- **Tag links are stored once and expanded on load.** `tagger.json` lists a card only under
+  its most specific tag; `Graph` passes it up the tag tree. Do not read `edges` directly.
 - **`graph-lab.css` styles plain elements**, all nested under `.graph-lab`. Keep new rules
   inside that block or they leak into the Tailwind pages.
 - **Do not add request volume to the EDHREC pipeline.** It reads undocumented JSON, one

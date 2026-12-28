@@ -34,42 +34,56 @@ on all of them:
 
 | Address | Nodes | A link means |
 | --- | --- | --- |
-| `/explorer/tagger` | cards, oracle tags | the tag is applied to the card |
+| `/explorer/tagger` | cards, oracle tags, art tags | the tag is applied to the card, or the tag is a narrower version of the other |
 | `/explorer/edhrec` | cards, themes, commanders | the card is a signature card of that commander or theme; the commander is built around that theme |
 | `/explorer/sample` | cards, tags | hand-written toy data, also used by the tests |
 
-### The neighbourhood explorer
+### The graph explorer
 
-It shows a slice of the graph and lets you grow it.
+One node sits in the middle with everything connected to it around it, grouped by how it is
+connected. Click any of those and it becomes the new middle.
 
-- **Find** a card, tag, theme or commander; it appears with its links (a card's tags, a tag's cards).
-- **Click** a node to select it; the view glides over to put it in the middle, so you move through
-  the graph by clicking where you want to go. Panning or zooming by hand takes the camera back, and
-  Fit shows everything again.
-- **Double-click** any node to pull in more of its neighbours. Every real link between two nodes
-  on screen is drawn, so cards that share several tags visibly cluster.
-- **Distance**: pick any two nodes (two cards, two tags, or one of each) as A and B. You get the
-  hop count, how many shortest routes there are, and the best routes listed and drawn.
-- **Selected** panel: a node's links, the most similar nodes of the same kind, and its "reach"
-  (how much of the graph sits 1, 2, 3… hops away).
+- **A tag** is surrounded by its cards, the broader and narrower tags it belongs with, the tags
+  that often turn up on the same cards, and what the art of those cards shows. **A card** is
+  surrounded by what it does, what its art shows, and similar cards.
+- **Beyond the ring**, faintly, are a few of the places each node leads to. A hint with several
+  lines is where several of them meet. Hints can be clicked too.
+- **Hover** a node to light up its own connections and see its details.
+- **Headings** with an arrow show the next page of that group; the side panel lists all of it.
+- **Back** in the browser returns to the previous node; the trail above the graph shows the way.
+- **Distance**: pick any two nodes as A and B to get the hop count, how many shortest routes there
+  are, and the best routes drawn side by side.
 
-The address keeps the current selection and A/B pair (`/explorer/edhrec?a=…&b=…`), so a view can
-be bookmarked or shared.
+| Kind | Colour | Shape |
+| --- | --- | --- |
+| Card | blue | the card itself |
+| Oracle tag, theme | amber | hexagon |
+| Art tag | pink | pill with a round picture |
+| Commander | green | the card itself |
+
+Solid lines are links in the data. Dotted lines are worked out: two things that share far more
+cards than chance would explain (`core/association.ts`), or cards that do the same things
+(`core/similarity.ts`).
+
+The address keeps the current node or A/B pair (`/explorer/edhrec?a=…&b=…`), so a view can be
+bookmarked or shared.
 
 ### What "distance" means here
 
 Hop count alone is a blunt tool on this data: tags like `triggered-ability` sit on 17,000 cards,
-so almost any two cards are two or four hops apart. The explorer offers three ways to sharpen it.
+so almost any two cards are two or four hops apart. The explorer offers a few ways to sharpen it.
 
 - **Fewest hops** counts links. Among equally short routes, the most specific comes first.
 - **Most specific** scores a route in bits: passing through a node with *d* links costs
   log2(*d*). A route through a tag on 3 cards costs 1.6 bits; through a tag on 5,000 cards, 12.3
   bits. The total is the surprisal of a random walk taking that route, so low means "this
   connection is not a coincidence". The best route may take more hops than the shortest one.
+- **Via** picks the kinds of node a route may pass through. Art tags start switched off: two
+  pictures that both contain a window say little about two cards.
 - **Pass through: at most N links** forbids hubs as stepping stones (they can still be endpoints),
   which turns hop count back into something informative.
 
-For two nodes of the same kind it also reports shared links, Jaccard overlap, and a similarity
+For two nodes of the same kind it also reports, over the kinds allowed by **via**, shared links, Jaccard overlap, and a similarity
 score (cosine over shared links, weighted so that rare links count for more).
 
 The same numbers are available from the command line:
@@ -79,7 +93,7 @@ pnpm distance tagger "Storm Crow" "Black Lotus" --metric specific
 ```
 
 ```bash
-pnpm distance tagger tag:mana-rock tag:sacrifice-outlet
+pnpm distance tagger "otag:mana rock" "otag:sacrifice outlet"
 ```
 
 ## Data pipelines
@@ -96,23 +110,19 @@ not hit the sites again for a week. Behind an HTTP proxy, prefix the command wit
 
 ### Scryfall Tagger (`pnpm data:tagger`)
 
-Three requests in total:
+Three of Scryfall's official [bulk files](https://scryfall.com/docs/api/bulk-data): **Oracle
+Cards** (names, type lines, pictures), **Oracle Tags** and **Art Tags** (every tag, what it is
+applied to, and its parent tags).
 
-1. Scryfall's bulk-data index, then the **Oracle Cards** bulk file (names, type lines, images).
-2. `https://api.scryfall.com/private/tags/oracle`: one JSON document listing every oracle tag with
-   the cards it applies to. This is the export behind the `otag:` search keyword. It is **not part
-   of Scryfall's documented API** and may change or disappear.
+- A tagging is listed once, on the most specific tag: Sol Ring is under `mana rock`, not under the
+  broader `mana producer` and `ramp`. The file keeps it that way, which saves a lot of space, and
+  the app passes links up the tree when it loads.
+- Art tags belong to an illustration, not to a card. Only the illustration of the printing on
+  screen counts, so the picture you see always contains what its tags say.
+- A dozen art tags about bodies are left out, because the app would put them next to cards unasked.
+  They are listed in `LEFT_OUT` in `pipeline/scryfall-tagger.ts`; empty it to get them back.
 
-Notes on that export:
-
-- Taggings are inherited. A `mana-rock` card is also listed under the parent tag `ramp`. The
-  parent/child relationships themselves are not included.
-- Aliases show up as separate tags with identical card lists (`ramp`, `mana-ramp`,
-  `acceleration`). Tags with identical card lists are merged into one node; the other names stay
-  searchable. The export does not mark which name is canonical, so the one carrying a description
-  wins, then the shortest.
-
-Result at the time of writing: 36,604 cards, 4,531 tags, 443,596 links.
+Result at the time of writing: 36,605 cards, 4,611 oracle tags, 10,857 art tags.
 
 ### EDHREC (`pnpm data:edhrec`)
 
@@ -161,7 +171,7 @@ Coast. ©Wizards of the Coast LLC.
 | `pnpm lint` | ESLint |
 | `pnpm format` | Prettier write + `eslint --fix` |
 | `pnpm generate-routes` | Regenerate `src/routeTree.gen.ts` |
-| `pnpm test` | Unit tests for the graph core |
+| `pnpm test` | Unit tests for the graph core and the explorer's scenes |
 | `pnpm data` | Refetch the datasets (about four minutes) |
 | `pnpm distance <dataset> <A> <B>` | Distance between two nodes |
 
@@ -175,9 +185,12 @@ src/
     TagList.tsx               renders the tags
     data.json                 sample tagged cards
   modules/graph-lab/          graph experiments
-    core/                     graph, shortest routes, similarity; no DOM, shared with pipeline/ and test/
-    ui/                       canvas force-directed view, search box, DOM helper
-    explorer.ts               the neighbourhood explorer
+    core/                     graph, shortest routes, similarity, association; no DOM, shared with pipeline/ and test/
+    connections.ts            the groups around a node: linked, broader, narrower, often alongside
+    scene.ts                  what to show of them, and the faint next steps
+    kinds.ts                  colour class and shape of each kind of node
+    ui/                       layout, the animated stage (HTML nodes, SVG links), search box, DOM helper
+    explorer.ts               the graph explorer: side panel, state, page address
     GraphExplorer.tsx         React wrapper: loads a dataset and mounts the explorer
     datasets.ts               the list of datasets
   integrations/tanstack-query/ QueryClient + devtools wiring

@@ -1,21 +1,21 @@
 /**
- * Builds public/data/tagger.json: the card <-> oracle-tag graph from Scryfall Tagger.
+ * Builds public/data/tagger.json: cards, oracle tags (what a card does) and art
+ * tags (what its picture shows) from Scryfall Tagger.
  *
  *   pnpm data:tagger [-- --min-cards 2]
  *
- * Two downloads, both cached under data/:
- *   1. Scryfall's "Oracle Cards" bulk export (card names, type lines, images).
- *   2. https://api.scryfall.com/private/tags/oracle, a single JSON document
- *      listing every oracle tag with the oracle ids it applies to. It is the
- *      export behind the `otag:` search keyword. It is not part of the
- *      documented API, so it may change or disappear without notice.
+ * Three of Scryfall's official bulk exports, cached under data/:
+ *   - oracle_cards: one printing per card, with its name, type line and picture.
+ *   - oracle_tags:  every oracle tag, the cards it is on, and its parent tags.
+ *   - art_tags:     every art tag, the illustrations it is on, and its parents.
  *
- * Things worth knowing about the tag export:
- *   - Taggings are inherited: a card tagged `mana-rock` is also listed under its
- *     parent `ramp`. The parent/child links themselves are not in the export.
- *   - Aliases appear as separate tags with identical card lists (`ramp`,
- *     `mana-ramp`, `acceleration`). Tags with identical card lists are merged
- *     into one node here; the other names stay searchable.
+ * Things worth knowing:
+ *   - A tagging is listed once, on the most specific tag: Sol Ring is under
+ *     `mana rock`, not under its parents `mana producer` and `ramp`. The file
+ *     keeps it that way and the app passes links up the tree on load.
+ *   - Art tags belong to an illustration, not to a card. Only the illustration
+ *     of the printing shown in the app counts here, so that the picture on
+ *     screen always contains what its art tags say.
  */
 import { createReadStream } from 'node:fs'
 import { createInterface } from 'node:readline'
@@ -25,106 +25,77 @@ import { downloadFile, fetchJson, parseArgs, stats } from './lib/http'
 
 interface BulkEntry {
   type: string
-  download_uri?: string
   jsonl_download_uri?: string
 }
 
-interface ScryfallCard {
-  id: string
+interface CardFace {
   oracle_id?: string
-  name: string
   type_line?: string
-  mana_cost?: string
-  scryfall_uri?: string
-  edhrec_rank?: number
+  illustration_id?: string
   image_uris?: { normal?: string }
-  card_faces?: {
-    oracle_id?: string
-    type_line?: string
-    image_uris?: { normal?: string }
-  }[]
 }
+
+interface ScryfallCard extends CardFace {
+  name: string
+  set: string
+  collector_number: string
+  edhrec_rank?: number
+  card_faces?: CardFace[]
+}
+
+type Weight = 'weak' | 'median' | 'strong' | 'very_strong'
+const WEIGHTS: Weight[] = ['weak', 'median', 'strong', 'very_strong']
 
 interface TaggerTag {
   id: string
   label: string
-  type: string
+  slug: string
+  uri: string
   description: string | null
-  oracle_ids: string[]
+  parent_ids: string[]
+  child_ids: string[]
+  aliases: string[]
+  taggings: { oracle_id?: string; illustration_id?: string; weight: Weight }[]
 }
+
+/**
+ * Art tags about bodies that the app would otherwise put next to a card unasked.
+ * An editorial choice for a public page, not a data problem: empty it to get them back.
+ */
+const LEFT_OUT = new Set([
+  'bare-buttock',
+  'bear-buttock',
+  'bondage',
+  'boob-plate',
+  'cleavage',
+  'cleavage-window',
+  'nipple',
+  'nipple-piercing',
+  'no-nipple',
+  'nude',
+  'phallic',
+  'sexually-suggestive',
+])
 
 const { flags } = parseArgs(process.argv.slice(2))
 const minCards = Number(flags['min-cards'] ?? 1)
 
-async function loadCards(): Promise<Map<string, ScryfallCard>> {
-  const index = await fetchJson<{ data: BulkEntry[] }>(
-    'https://api.scryfall.com/bulk-data',
-    { maxAgeMs: 12 * 60 * 60 * 1000 },
-  )
-  const entry = index!.data.find((e) => e.type === 'oracle_cards')
-  if (!entry)
-    throw new Error('Scryfall bulk-data index has no oracle_cards entry')
-  const cards = new Map<string, ScryfallCard>()
-  const keep = (card: ScryfallCard) => {
-    const oracleId = card.oracle_id ?? card.card_faces?.[0]?.oracle_id
-    if (oracleId) cards.set(oracleId, card)
-  }
-  if (entry.jsonl_download_uri) {
-    const path = await downloadFile(
-      entry.jsonl_download_uri,
-      'oracle-cards.jsonl.gz',
-    )
-    const lines = createInterface({
-      input: createReadStream(path).pipe(createGunzip()),
-      crlfDelay: Infinity,
-    })
-    for await (const line of lines)
-      if (line.trim()) keep(JSON.parse(line) as ScryfallCard)
-  } else if (entry.download_uri) {
-    const path = await downloadFile(entry.download_uri, 'oracle-cards.json')
-    const { readFileSync } = await import('node:fs')
-    for (const card of JSON.parse(readFileSync(path, 'utf8')) as ScryfallCard[])
-      keep(card)
-  } else {
-    throw new Error('oracle_cards bulk entry has no download link')
-  }
-  return cards
-}
-
-/**
- * Merge tags whose card lists are identical (aliases). The export does not say
- * which name is the canonical one, but only the canonical tag carries a
- * description, so that name wins; failing that, the shortest.
- */
-function mergeAliases(tags: TaggerTag[]): {
-  label: string
-  aliases: string[]
-  description: string | null
-  oracleIds: string[]
-}[] {
-  const groups = new Map<string, TaggerTag[]>()
-  for (const tag of tags) {
-    const signature = [...tag.oracle_ids].sort().join(',')
-    const group = groups.get(signature)
-    if (group) group.push(tag)
-    else groups.set(signature, [tag])
-  }
-  return [...groups.values()].map((group) => {
-    const labels = [...group]
-      .sort(
-        (x, y) =>
-          Number(Boolean(y.description)) - Number(Boolean(x.description)) ||
-          x.label.length - y.label.length ||
-          x.label.localeCompare(y.label),
-      )
-      .map((t) => t.label)
-    return {
-      label: labels[0],
-      aliases: labels.slice(1),
-      description: group.find((t) => t.description)?.description ?? null,
-      oracleIds: group[0].oracle_ids,
-    }
+async function readBulk<T>(
+  index: BulkEntry[],
+  type: string,
+  name: string,
+): Promise<T[]> {
+  const uri = index.find((e) => e.type === type)?.jsonl_download_uri
+  if (!uri) throw new Error(`Scryfall has no JSONL bulk export "${type}"`)
+  const path = await downloadFile(uri, name)
+  const rows: T[] = []
+  const lines = createInterface({
+    input: createReadStream(path).pipe(createGunzip()),
+    crlfDelay: Infinity,
   })
+  for await (const line of lines)
+    if (line.trim()) rows.push(JSON.parse(line) as T)
+  return rows
 }
 
 /** Tag descriptions are Markdown; flatten links and whitespace for a one-line display. */
@@ -136,72 +107,139 @@ function plain(text: string): string {
     .trim()
 }
 
-const cards = await loadCards()
-console.log(`cards in bulk export: ${cards.size}`)
+function slugify(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f'’]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+}
 
-const raw = await fetchJson<{ data: TaggerTag[] }>(
-  'https://api.scryfall.com/private/tags/oracle',
-)
-const tags = mergeAliases(raw!.data)
+const index = (await fetchJson<{ data: BulkEntry[] }>(
+  'https://api.scryfall.com/bulk-data',
+  { maxAgeMs: 12 * 60 * 60 * 1000 },
+))!.data
+const [printings, oracleTags, artTags] = await Promise.all([
+  readBulk<ScryfallCard>(index, 'oracle_cards', 'oracle-cards.jsonl.gz'),
+  readBulk<TaggerTag>(index, 'oracle_tags', 'oracle-tags.jsonl.gz'),
+  readBulk<TaggerTag>(index, 'art_tags', 'art-tags.jsonl.gz'),
+])
 console.log(
-  `tags: ${raw!.data.length} in export, ${tags.length} after merging identical card lists`,
+  `in the exports: ${printings.length} cards, ${oracleTags.length} oracle tags, ${artTags.length} art tags`,
 )
 
 const b = new GraphBuilder(
   {
     id: 'tagger',
-    title: 'Scryfall Tagger (oracle tags)',
+    title: 'Scryfall Tagger',
     source:
-      'Card data and oracle tags from Scryfall and its community Tagger project (scryfall.com, tagger.scryfall.com).',
+      'Cards, oracle tags and art tags from Scryfall and its community Tagger project (scryfall.com, tagger.scryfall.com).',
     notes:
-      'Taggings include inherited ones (a mana-rock card is also listed under ramp). Tags with identical card lists are merged.',
+      'Art tags are those of the printing shown. Tags count the cards of every tag below them.',
   },
   [
     { id: 'card', label: 'Card', plural: 'Cards' },
-    { id: 'tag', label: 'Tag', plural: 'Tags' },
+    { id: 'otag', label: 'Oracle tag', plural: 'Oracle tags' },
+    { id: 'atag', label: 'Art tag', plural: 'Art tags' },
   ],
 )
 
-let unknownCards = 0
-let droppedTags = 0
-const missing = new Set<string>()
-for (const tag of tags) {
-  const known = tag.oracleIds.filter((id) => cards.has(id))
-  for (const id of tag.oracleIds) if (!cards.has(id)) missing.add(id)
-  if (known.length < minCards) {
-    droppedTags++
-    continue
-  }
-  const info = [
-    tag.aliases.length > 0 ? `Also: ${tag.aliases.join(', ')}.` : '',
-    tag.description ? plain(tag.description) : '',
-  ]
-    .filter(Boolean)
-    .join(' ')
-  const tagNode = b.node('tag', tag.label, tag.label, {
-    alt: tag.aliases.length > 0 ? tag.aliases.join(' ') : null,
-    info: info || null,
-    url: `https://tagger.scryfall.com/tags/card/${tag.label}`,
+// Cards: anything with an oracle tag. That leaves out tokens, art cards and the like.
+const tagged = new Set(
+  oracleTags.flatMap((t) => t.taggings.map((x) => x.oracle_id)),
+)
+const byOracleId = new Map<string, number>()
+const byIllustration = new Map<string, number>()
+const rank = (card: ScryfallCard) => card.edhrec_rank ?? Infinity
+printings.sort((x, y) => rank(x) - rank(y) || x.name.localeCompare(y.name))
+for (const card of printings) {
+  const front = card.card_faces?.[0]
+  const oracleId = card.oracle_id ?? front?.oracle_id
+  if (!oracleId || !tagged.has(oracleId) || byOracleId.has(oracleId)) continue
+  let key = slugify(card.name)
+  if (!key || b.has('card', key)) key = `${key}-${oracleId.slice(0, 8)}`
+  const image = card.image_uris?.normal ?? front?.image_uris?.normal
+  const v = b.node('card', key, card.name, {
+    pop: card.edhrec_rank ? Math.round(1e6 / card.edhrec_rank) : 0,
+    info: card.type_line ?? front?.type_line ?? null,
+    img: image ? image.split('?')[0] : null,
+    url: `https://scryfall.com/card/${card.set}/${card.collector_number}`,
   })
-  for (const id of known) {
-    const card = cards.get(id)!
-    const image =
-      card.image_uris?.normal ?? card.card_faces?.[0]?.image_uris?.normal
-    const cardNode = b.node('card', id, card.name, {
-      pop: card.edhrec_rank ? 1e6 / card.edhrec_rank : 0,
-      info: card.type_line ?? card.card_faces?.[0]?.type_line ?? null,
-      img: image ? image.split('?')[0] : null,
-      url: card.scryfall_uri ? card.scryfall_uri.split('?')[0] : null,
-    })
-    b.edge(cardNode, tagNode)
-  }
+  byOracleId.set(oracleId, v)
+  const art = card.illustration_id ?? front?.illustration_id
+  if (art) byIllustration.set(art, v)
 }
-unknownCards = missing.size
+
+function addTags(
+  kind: 'otag' | 'atag',
+  tags: TaggerTag[],
+  cardOf: (tagging: TaggerTag['taggings'][number]) => number | undefined,
+): void {
+  const byId = new Map(tags.map((t) => [t.id, t]))
+  const direct = new Map<string, Map<number, number>>()
+  for (const tag of tags) {
+    const cards = new Map<number, number>()
+    for (const tagging of tag.taggings) {
+      const card = cardOf(tagging)
+      if (card !== undefined) cards.set(card, WEIGHTS.indexOf(tagging.weight))
+    }
+    direct.set(tag.id, cards)
+  }
+  const all = new Map<string, Set<number>>()
+  const collect = (id: string): Set<number> => {
+    const done = all.get(id)
+    if (done) return done
+    const cards = new Set(direct.get(id)?.keys())
+    all.set(id, cards)
+    for (const child of byId.get(id)?.child_ids ?? [])
+      for (const card of collect(child)) cards.add(card)
+    return cards
+  }
+
+  const nodes = new Map<string, number>()
+  for (const tag of tags) {
+    const cards = collect(tag.id)
+    if (cards.size < minCards) continue
+    const v = b.node(kind, tag.slug, tag.label, {
+      pop: cards.size,
+      alt: tag.aliases.length > 0 ? tag.aliases.join(', ') : null,
+      info: tag.description ? plain(tag.description) : null,
+      url: tag.uri,
+    })
+    nodes.set(tag.id, v)
+    // The card that shows the tag best: strongest tagging, then the best-known card.
+    const own = direct.get(tag.id)!
+    const candidates = own.size > 0 ? [...own.keys()] : [...cards]
+    b.cover(
+      v,
+      candidates.reduce((best, card) => {
+        const gain = (own.get(card) ?? 0) - (own.get(best) ?? 0)
+        return gain > 0 || (gain === 0 && card < best) ? card : best
+      }),
+    )
+    for (const card of own.keys()) b.edge(card, v)
+  }
+  for (const tag of tags) {
+    const child = nodes.get(tag.id)
+    if (child === undefined) continue
+    for (const id of tag.parent_ids) {
+      const parent = nodes.get(id)
+      if (parent !== undefined) b.under(child, parent)
+    }
+  }
+  console.log(`${kind}: ${nodes.size} tags with at least ${minCards} card(s)`)
+}
+
+addTags('otag', oracleTags, (x) => byOracleId.get(x.oracle_id ?? ''))
+addTags(
+  'atag',
+  artTags.filter((t) => !LEFT_OUT.has(t.slug)),
+  (x) => byIllustration.get(x.illustration_id ?? ''),
+)
+b.startAt('otag', 'mana-producer')
 
 const out = new URL('../public/data/tagger.json', import.meta.url).pathname
 b.write(out)
 console.log(`wrote ${out}: ${b.nodeCount} nodes, ${b.edgeCount} edges`)
-console.log(
-  `skipped ${unknownCards} tagged oracle ids missing from the bulk export, ${droppedTags} tags under --min-cards ${minCards}`,
-)
 console.log(`requests: ${stats.network} network, ${stats.cached} from cache`)

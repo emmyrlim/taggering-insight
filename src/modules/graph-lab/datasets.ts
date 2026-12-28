@@ -14,11 +14,11 @@ export interface DatasetSpec {
 export const DATASETS: DatasetSpec[] = [
   {
     id: 'tagger',
-    title: 'Scryfall Tagger',
+    title: 'Tagger',
     file: '/data/tagger.json',
     build: 'pnpm data:tagger',
     blurb:
-      'Cards and the community function tags (oracle tags) applied to them on Scryfall Tagger.',
+      'Cards, what they do (oracle tags) and what their art shows (art tags), from the Scryfall Tagger community.',
   },
   {
     id: 'edhrec',

@@ -5,7 +5,7 @@ import { findDataset } from '#/modules/graph-lab/datasets'
 import type { ExplorerSearch } from '#/modules/graph-lab/explorer'
 
 export const Route = createFileRoute('/explorer/$dataset')({
-  // Canvas, layout simulation and a multi-megabyte dataset: nothing to render on the server.
+  // An imperative drawing and a multi-megabyte dataset: nothing to render on the server.
   ssr: false,
   validateSearch: (search: Record<string, unknown>): ExplorerSearch => {
     const text = (value: unknown) =>
@@ -13,6 +13,7 @@ export const Route = createFileRoute('/explorer/$dataset')({
     const hub = Number(search.hub)
     return {
       sel: text(search.sel),
+      view: search.view === 'distance' ? 'distance' : undefined,
       a: text(search.a),
       b: text(search.b),
       metric: search.metric === 'specific' ? 'specific' : undefined,
@@ -41,8 +42,8 @@ function Explorer() {
     <GraphExplorer
       dataset={dataset}
       search={search}
-      onSearchChange={(next) =>
-        navigate({ search: next, replace: true, resetScroll: false })
+      onSearchChange={(next, replace) =>
+        navigate({ search: next, replace, resetScroll: false })
       }
     />
   )

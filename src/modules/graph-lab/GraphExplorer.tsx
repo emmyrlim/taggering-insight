@@ -5,13 +5,13 @@ import { DATASETS, fetchGraph } from './datasets'
 import type { DatasetSpec } from './datasets'
 import type { Graph } from './core/graph'
 import { mountExplorer } from './explorer'
-import type { ExplorerSearch } from './explorer'
+import type { ExplorerHandle, ExplorerSearch } from './explorer'
 import './graph-lab.css'
 
 interface GraphExplorerProps {
   dataset: DatasetSpec
   search: ExplorerSearch
-  onSearchChange: (next: ExplorerSearch) => void
+  onSearchChange: (next: ExplorerSearch, replace: boolean) => void
 }
 
 export function GraphExplorer({
@@ -38,7 +38,7 @@ export function GraphExplorer({
         <h1>
           <Link to="/">taggering-insight</Link>
         </h1>
-        <span className="muted topbar-sub">Neighbourhood explorer</span>
+        <span className="muted topbar-sub">Graph explorer</span>
         <nav className="segmented" aria-label="Dataset">
           {DATASETS.map((d) =>
             d.id === dataset.id ? (
@@ -94,9 +94,9 @@ export function GraphExplorer({
 }
 
 /**
- * Hands an element over to the explorer, which draws on a canvas and manages
- * its own DOM. The page address only seeds it: after that the explorer owns its
- * state and reports changes, so re-renders must not remount it.
+ * Hands an element over to the explorer, which manages its own DOM. The explorer
+ * owns its state and reports changes to the page address; the address is passed
+ * back in so that Back and Forward work. Re-renders must not remount it.
  */
 function ExplorerStage({
   graph,
@@ -105,9 +105,10 @@ function ExplorerStage({
 }: {
   graph: Graph
   search: ExplorerSearch
-  onSearchChange: (next: ExplorerSearch) => void
+  onSearchChange: (next: ExplorerSearch, replace: boolean) => void
 }) {
   const stage = useRef<HTMLElement>(null)
+  const explorer = useRef<ExplorerHandle>(null)
   const latest = useRef({ search, onSearchChange })
   useEffect(() => {
     latest.current = { search, onSearchChange }
@@ -115,11 +116,21 @@ function ExplorerStage({
 
   useEffect(() => {
     if (!stage.current) return
-    return mountExplorer(stage.current, graph, {
+    const handle = mountExplorer(stage.current, graph, {
       search: latest.current.search,
-      onSearchChange: (next) => latest.current.onSearchChange(next),
+      onSearchChange: (next, replace) =>
+        latest.current.onSearchChange(next, replace),
     })
+    explorer.current = handle
+    return () => {
+      explorer.current = null
+      handle.destroy()
+    }
   }, [graph])
+
+  useEffect(() => {
+    explorer.current?.sync(search)
+  }, [search])
 
   return <main className="stage" ref={stage} />
 }

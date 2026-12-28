@@ -30,6 +30,9 @@ export class GraphBuilder {
   private w: number[] = []
   private seen = new Set<string>()
   private weighted = false
+  private coverOf = new Map<number, number>()
+  private child: number[] = []
+  private parent: number[] = []
 
   constructor(
     private meta: Omit<GraphMeta, 'builtAt'>,
@@ -84,6 +87,17 @@ export class GraphBuilder {
     if (w !== undefined) this.weighted = true
   }
 
+  /** Put one tag under another. Links are inherited upwards when the graph is loaded. */
+  under(child: number, parent: number): void {
+    this.child.push(child)
+    this.parent.push(parent)
+  }
+
+  /** Choose the card whose picture stands for a node. */
+  cover(v: number, card: number): void {
+    this.coverOf.set(v, card)
+  }
+
   /** Nominate the node the app opens on. */
   startAt(kindId: string, key: string): void {
     this.meta = { ...this.meta, start: `${kindId}:${key}` }
@@ -116,15 +130,35 @@ export class GraphBuilder {
         ...(any(this.info) ? { info: this.info } : {}),
         ...(any(this.img) ? { img: this.img } : {}),
         ...(any(this.url) ? { url: this.url } : {}),
-      },
-      edges: {
-        src: this.src,
-        dst: this.dst,
-        ...(this.weighted
-          ? { w: this.w.map((x) => Math.round(x * 1e4) / 1e4) }
+        ...(this.coverOf.size > 0
+          ? { cover: this.label.map((_, v) => this.coverOf.get(v) ?? -1) }
           : {}),
       },
+      edges: this.weighted
+        ? {
+            src: this.src,
+            dst: this.dst,
+            w: this.w.map((x) => Math.round(x * 1e4) / 1e4),
+          }
+        : { src: [], dst: [], lists: this.lists() },
+      ...(this.child.length > 0
+        ? { tree: { child: this.child, parent: this.parent } }
+        : {}),
     }
+  }
+
+  /** Links grouped by their second end, neighbours as gaps: a quarter of the size of src/dst. */
+  private lists(): number[][] {
+    const byEnd = new Map<number, number[]>()
+    for (let i = 0; i < this.src.length; i++) {
+      const list = byEnd.get(this.dst[i])
+      if (list) list.push(this.src[i])
+      else byEnd.set(this.dst[i], [this.src[i]])
+    }
+    return [...byEnd].map(([end, list]) => {
+      list.sort((x, y) => x - y)
+      return [end, ...list.map((v, i) => (i === 0 ? v : v - list[i - 1]))]
+    })
   }
 
   write(path: string): GraphFile {

@@ -45,11 +45,24 @@ export interface GraphFile {
     img?: (string | null)[]
     /** External link. */
     url?: (string | null)[]
+    /** Index of the card whose picture stands for this node (-1: none). */
+    cover?: number[]
   }
   edges: {
     src: number[]
     dst: number[]
     /** Optional strength; higher is stronger. Ranks which neighbours are shown first; the distance metrics ignore it. */
     w?: number[]
+    /**
+     * Compact form for large unweighted graphs, added to src/dst: each entry is
+     * [node, first neighbour, gap to the next neighbour, gap, ...], ascending.
+     */
+    lists?: number[][]
   }
+  /**
+   * Parent links between tags (`mana rock` sits under `mana producer`). A tag's
+   * links are passed on to every tag above it when the graph is loaded, so they
+   * are only stored once, on the most specific tag.
+   */
+  tree?: { child: number[]; parent: number[] }
 }

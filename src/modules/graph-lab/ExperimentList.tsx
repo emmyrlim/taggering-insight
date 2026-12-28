@@ -4,10 +4,10 @@ import { DATASETS } from './datasets'
 export function ExperimentList() {
   return (
     <section className="mt-8">
-      <h2 className="text-2xl font-semibold">Neighbourhood explorer</h2>
+      <h2 className="text-2xl font-semibold">Graph explorer</h2>
       <p className="mt-1 max-w-prose">
-        Search for anything, click through the graph of what it connects to, and
-        measure the distance between any two cards, tags, themes or commanders.
+        Put a card or a tag in the middle and see everything around it. Click
+        any of those to go there, or measure the distance between any two.
       </p>
       <ul className="mt-4 grid max-w-4xl gap-4 sm:grid-cols-3">
         {DATASETS.map((d) => (

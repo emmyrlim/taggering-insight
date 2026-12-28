@@ -35,7 +35,8 @@ export function searchNodes(
 
 export interface SearchBoxOptions {
   placeholder: string
-  kindClass: (kind: number) => string
+  /** Marker for a kind of node. */
+  swatch: (kind: number) => HTMLElement
   onPick: (v: number) => void
 }
 
@@ -82,7 +83,7 @@ export function createSearchBox(g: Graph, opts: SearchBoxOptions): HTMLElement {
               pick(v)
             },
           },
-          h('span', { class: `swatch ${opts.kindClass(g.kind[v])}` }),
+          opts.swatch(g.kind[v]),
           h('span', { class: 'search-label' }, g.label[v]),
           h(
             'span',

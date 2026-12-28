@@ -1,7 +1,17 @@
 import type { Graph } from './graph'
 
+/** Picks the kinds of neighbour a comparison looks at. */
+export type KindFilter = (kind: number) => boolean
+
+const everyKind: KindFilter = () => true
+
 /** Neighbours two nodes have in common (both adjacency lists are sorted, so this is a merge). */
-export function sharedNeighbors(g: Graph, a: number, b: number): number[] {
+export function sharedNeighbors(
+  g: Graph,
+  a: number,
+  b: number,
+  counts: KindFilter = everyKind,
+): number[] {
   const na = g.neighbors(a)
   const nb = g.neighbors(b)
   const out: number[] = []
@@ -9,7 +19,7 @@ export function sharedNeighbors(g: Graph, a: number, b: number): number[] {
   let j = 0
   while (i < na.length && j < nb.length) {
     if (na[i] === nb[j]) {
-      out.push(na[i])
+      if (counts(g.kind[na[i]])) out.push(na[i])
       i++
       j++
     } else if (na[i] < nb[j]) i++
@@ -19,9 +29,19 @@ export function sharedNeighbors(g: Graph, a: number, b: number): number[] {
 }
 
 /** |N(a) ∩ N(b)| / |N(a) ∪ N(b)| */
-export function jaccard(g: Graph, a: number, b: number): number {
-  const shared = sharedNeighbors(g, a, b).length
-  const union = g.degree(a) + g.degree(b) - shared
+export function jaccard(
+  g: Graph,
+  a: number,
+  b: number,
+  counts: KindFilter = everyKind,
+): number {
+  const degree = (v: number) => {
+    let n = 0
+    for (const u of g.neighbors(v)) if (counts(g.kind[u])) n++
+    return n
+  }
+  const shared = sharedNeighbors(g, a, b, counts).length
+  const union = degree(a) + degree(b) - shared
   return union === 0 ? 0 : shared / union
 }
 
@@ -45,11 +65,16 @@ export class Similarity {
   private score: Float64Array
   private shared: Uint32Array
 
-  constructor(readonly g: Graph) {
+  /** `counts` picks the kinds of neighbour that make two nodes alike; by default all of them. */
+  constructor(
+    readonly g: Graph,
+    private counts: KindFilter = everyKind,
+  ) {
     const n = g.n
     this.idf = new Float32Array(n)
     for (let v = 0; v < n; v++)
-      this.idf[v] = Math.log2(n / Math.max(1, g.degree(v)))
+      if (counts(g.kind[v]))
+        this.idf[v] = Math.log2(n / Math.max(1, g.degree(v)))
     this.norm = new Float32Array(n)
     for (let v = 0; v < n; v++) {
       let sum = 0
@@ -80,6 +105,7 @@ export class Similarity {
     const touched: number[] = []
     const na = g.neighbors(a)
     for (const t of na) {
+      if (!this.counts(g.kind[t])) continue
       const w = idf[t] ** 2
       const nt = g.neighbors(t)
       for (const b of nt) {
