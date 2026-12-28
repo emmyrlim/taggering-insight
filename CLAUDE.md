@@ -20,7 +20,7 @@ data from Scryfall Tagger and EDHREC. The first is the neighbourhood explorer at
 
 ## Stack
 
-TanStack Start 1.168 (Vite 8, SSR, server functions) · TanStack Router (file-based) ·
+TanStack Start 1.170 (Vite 8, SSR, server functions) · TanStack Router (file-based) ·
 TanStack Query, wired into the router context · React 19.2 · Tailwind v4 · TypeScript 6 ·
 ESLint + Prettier · Nitro (server output; picks the Vercel preset by itself when building
 there) · d3-force/d3-zoom on canvas for the graph lab · Vitest.
