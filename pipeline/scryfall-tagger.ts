@@ -162,6 +162,7 @@ for (const card of printings) {
   const image = card.image_uris?.normal ?? front?.image_uris?.normal
   const v = b.node('card', key, card.name, {
     pop: card.edhrec_rank ? Math.round(1e6 / card.edhrec_rank) : 0,
+    rank: card.edhrec_rank,
     info: card.type_line ?? front?.type_line ?? null,
     img: image ? image.split('?')[0] : null,
     url: `https://scryfall.com/card/${card.set}/${card.collector_number}`,

@@ -31,7 +31,7 @@ export class Connections {
   private similarity: Similarity
   private cache = new Map<number, Group[]>()
   /** Kinds whose nodes sit between others: what two tags have in common is cards. */
-  private hub: number
+  readonly hub: number
 
   constructor(readonly g: Graph) {
     this.association = new Association(g)
@@ -42,6 +42,11 @@ export class Connections {
     // Two cards are alike when they do the same things; a similar picture does not count.
     const art = g.kinds.findIndex((k) => k.id === 'atag')
     this.similarity = new Similarity(g, (kind) => kind !== art)
+  }
+
+  /** How many cards a tag, theme or commander is linked to. */
+  cards(v: number): number {
+    return this.association.count(v, this.hub)
   }
 
   /** Every group around v, in a fixed order, empty ones left out. */

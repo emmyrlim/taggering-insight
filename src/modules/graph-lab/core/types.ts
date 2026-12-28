@@ -37,6 +37,8 @@ export interface GraphFile {
     key: string[]
     /** Popularity: higher is more prominent. Used to rank capped neighbour lists. Defaults to degree. */
     pop?: number[]
+    /** Place in EDHREC's list of most played cards, 1 being the most played. Stops after the last node that has one. */
+    rank?: (number | null)[]
     /** Other names the node is known by; searched alongside the label. */
     alt?: (string | null)[]
     /** One-line description (type line, tag description, ...). */

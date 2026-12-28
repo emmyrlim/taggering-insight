@@ -8,6 +8,7 @@ import type {
 
 export interface NodeAttrs {
   pop?: number
+  rank?: number | null
   alt?: string | null
   info?: string | null
   img?: string | null
@@ -21,6 +22,7 @@ export class GraphBuilder {
   private label: string[] = []
   private key: string[] = []
   private pop: (number | undefined)[] = []
+  private rank: (number | null)[] = []
   private alt: (string | null)[] = []
   private info: (string | null)[] = []
   private img: (string | null)[] = []
@@ -68,6 +70,7 @@ export class GraphBuilder {
     this.label.push(label)
     this.key.push(key)
     this.pop.push(attrs.pop)
+    this.rank.push(attrs.rank ?? null)
     this.alt.push(attrs.alt ?? null)
     this.info.push(attrs.info ?? null)
     this.img.push(attrs.img ?? null)
@@ -117,6 +120,8 @@ export class GraphBuilder {
       degree[this.src[i]]++
       degree[this.dst[i]]++
     }
+    const rank = [...this.rank]
+    while (rank.length > 0 && rank[rank.length - 1] === null) rank.pop()
     const any = (col: (string | null)[]) => col.some((x) => x !== null)
     return {
       meta: { ...this.meta, builtAt: new Date().toISOString() },
@@ -126,6 +131,7 @@ export class GraphBuilder {
         label: this.label,
         key: this.key,
         pop: this.pop.map((p, v) => p ?? degree[v]),
+        ...(rank.length > 0 ? { rank } : {}),
         ...(any(this.alt) ? { alt: this.alt } : {}),
         ...(any(this.info) ? { info: this.info } : {}),
         ...(any(this.img) ? { img: this.img } : {}),
