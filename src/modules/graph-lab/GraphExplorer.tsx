@@ -1,17 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link, useRouter } from '@tanstack/react-router'
+import { useRouter } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
 import type { RefObject } from 'react'
-import { DATASETS, fetchGraph } from './datasets'
+import { LabPage } from './LabPage'
+import { fetchGraph } from './datasets'
 import type { DatasetSpec } from './datasets'
 import type { Graph } from './core/graph'
 import { mountExplorer } from './explorer'
 import type { ExplorerHandle, ExplorerSearch } from './explorer'
-import '@fontsource/alegreya-sans/500.css'
-import '@fontsource/alegreya-sans/800.css'
-import '@fontsource-variable/newsreader/wght.css'
-import '@fontsource-variable/newsreader/wght-italic.css'
-import './graph-lab.css'
 
 interface GraphExplorerProps {
   dataset: DatasetSpec
@@ -39,32 +35,7 @@ export function GraphExplorer({
   })
 
   return (
-    <div className="graph-lab">
-      <header className="topbar">
-        <h1>
-          <Link to="/">taggering-insight</Link>
-        </h1>
-        <div className="bar-tools" ref={bar} />
-        <nav className="datasets" aria-label="Dataset">
-          {DATASETS.map((d) =>
-            d.id === dataset.id ? (
-              <span key={d.id} aria-current="page">
-                {d.title}
-              </span>
-            ) : (
-              <Link
-                key={d.id}
-                to="/explorer/$dataset"
-                params={{ dataset: d.id }}
-                title={d.blurb}
-              >
-                {d.title}
-              </Link>
-            ),
-          )}
-        </nav>
-      </header>
-
+    <LabPage dataset={dataset.id} tools={bar}>
       {graph ? (
         <ExplorerStage
           key={dataset.id}
@@ -89,14 +60,7 @@ export function GraphExplorer({
           </div>
         </main>
       )}
-
-      <footer className="legal muted">
-        Data from Scryfall, Scryfall Tagger and EDHREC. Unofficial Fan Content
-        permitted under the Fan Content Policy. Not approved/endorsed by
-        Wizards. Portions of the materials used are property of Wizards of the
-        Coast. ©Wizards of the Coast LLC.
-      </footer>
-    </div>
+    </LabPage>
   )
 }
 

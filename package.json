@@ -15,10 +15,11 @@
     "format": "prettier --write . && eslint --fix",
     "check": "prettier --check .",
     "test": "vitest run",
-    "data": "pnpm data:tagger && pnpm data:edhrec && pnpm data:sample",
+    "data": "pnpm data:tagger && pnpm data:edhrec && pnpm data:sample && pnpm data:home",
     "data:tagger": "tsx pipeline/scryfall-tagger.ts",
     "data:edhrec": "tsx pipeline/edhrec.ts && tsx pipeline/colors.ts edhrec",
     "data:sample": "tsx pipeline/sample.ts",
+    "data:home": "tsx pipeline/home.ts",
     "distance": "tsx pipeline/distance.ts"
   },
   "dependencies": {

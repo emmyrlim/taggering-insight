@@ -205,7 +205,7 @@
     color: rgba(255, 255, 255, 0.75);
     white-space: nowrap;
   }
-  .topbar h1 {
+  .site {
     font-size: 17px;
     font-weight: var(--bold);
     color: #fff;
@@ -1155,7 +1155,7 @@
       padding: 0 14px;
       justify-content: space-between;
     }
-    .topbar h1,
+    .site,
     .datasets > * {
       min-height: 40px;
       display: flex;
@@ -1214,6 +1214,12 @@
       animation: none;
     }
   }
+}
+
+/* What shows beyond the page: when it is pulled past its end, and the scroll bar. */
+html:has(.graph-lab) {
+  color-scheme: dark;
+  background: #19181f;
 }
 
 /*

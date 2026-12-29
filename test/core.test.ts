@@ -7,6 +7,7 @@ import {
   jaccard,
   sharedNeighbors,
 } from '../src/modules/graph-lab/core/similarity'
+import { slugify } from '../src/modules/graph-lab/core/slug'
 import type { GraphFile } from '../src/modules/graph-lab/core/types'
 
 const KINDS = [
@@ -235,5 +236,13 @@ describe('sample dataset', () => {
     )
     expect(r.hops).toBeGreaterThanOrEqual(4)
     expect(r.hops % 2).toBe(0)
+  })
+})
+
+describe('slugify', () => {
+  it('gives a card the key it has in the Tagger dataset', () => {
+    expect(slugify("Y’shtola, Night's Blessed")).toBe('yshtola-nights-blessed')
+    expect(slugify('Lim-Dûl the Necromancer')).toBe('lim-dul-the-necromancer')
+    expect(slugify('Fire // Ice')).toBe('fire-ice')
   })
 })

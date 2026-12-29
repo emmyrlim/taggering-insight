@@ -18,6 +18,7 @@
  *     screen always contains what its art tags say.
  */
 import { toIdentity } from '../src/modules/graph-lab/colors'
+import { slugify } from '../src/modules/graph-lab/core/slug'
 import { GraphBuilder } from './lib/builder'
 import { readBulk } from './lib/bulk'
 import { parseArgs, stats } from './lib/http'
@@ -82,15 +83,6 @@ function plain(text: string): string {
     .replace(/[*_`]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
-}
-
-function slugify(name: string): string {
-  return name
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f'’]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
 }
 
 const [printings, oracleTags, artTags] = await Promise.all([

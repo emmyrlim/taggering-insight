@@ -99,7 +99,9 @@ pnpm distance tagger "otag:mana rock" "otag:sacrifice outlet"
 
 ## Data pipelines
 
-`pnpm data` rebuilds every dataset; `pnpm data:tagger` and `pnpm data:edhrec` do one. The
+`pnpm data` rebuilds every dataset; `pnpm data:tagger` and `pnpm data:edhrec` do one.
+`pnpm data:home` then picks the tags on the home page, those that belong to each colour the most;
+`pnpm data` includes it. The
 results in `public/data/` are committed, and the site is exactly as fresh as they are:
 nothing is fetched at build time. The one exception is the price of the card in the middle, which
 the browser looks up on Scryfall. Every dataset is one JSON file in the format described in
@@ -186,8 +188,9 @@ src/
   routes/                     file-based routes (__root.tsx is the document shell)
   modules/tagging/            card tagging feature
     useCardTags.ts            react-query hook against the Scryfall API
-    TagList.tsx               renders the tags
+    TagList.tsx               a random card, leading to its tags in the explorer
     data.json                 sample tagged cards
+  modules/home/               the home page; data.json is written by pipeline/home.ts
   modules/graph-lab/          graph experiments
     core/                     graph, shortest routes, similarity, association; no DOM, shared with pipeline/ and test/
     connections.ts            the groups around a node: linked, broader, narrower, often alongside
@@ -197,6 +200,7 @@ src/
     facts.ts                  the numbers and sentences: what connects a node to the middle
     ui/                       layout, the animated stage (HTML nodes, SVG links), search box, DOM helper
     explorer.ts               the graph explorer: sentence, side sheet, state, page address
+    LabPage.tsx               top bar, lettering and small print of every page
     GraphExplorer.tsx         React wrapper: loads a dataset and mounts the explorer
     datasets.ts               the list of datasets
   integrations/tanstack-query/ QueryClient + devtools wiring

@@ -10,8 +10,8 @@ The product intent (from `.cursorrules`): an LLM-powered app that derives "tags"
 card. It reads a custom or existing card plus a library of all other cards, then
 recommends cards that are **similar to** or **synergize with** it.
 
-None of the LLM part is built yet: `src/modules/tagging/` still only renders a random
-Scryfall card name. Treat that module as a scaffold with a clear destination, not as a
+None of the LLM part is built yet: `src/modules/tagging/` still only shows a random
+Scryfall card. Treat that module as a scaffold with a clear destination, not as a
 partial implementation to preserve.
 
 What is built is the **graph lab** (`src/modules/graph-lab/`): graph experiments on card
@@ -40,6 +40,7 @@ carries `allowBuilds` for esbuild/lightningcss — this is **not** a monorepo.
 | `pnpm generate-routes` | `tsr generate` — regenerates `src/routeTree.gen.ts` |
 | `pnpm test` | Vitest, `test/**/*.test.ts` — graph core and explorer scenes/layout, no DOM |
 | `pnpm data` | Refetch every dataset into `public/data/`; ~700 slow, cached requests |
+| `pnpm data:home` | Pick the home page's tags again from the datasets; no requests |
 | `pnpm distance <dataset> <A> <B>` | Distance between two nodes, from the command line |
 
 Run `typecheck`, `lint`, `test`, and `build` before calling work done. `vitest.config.ts`
@@ -55,7 +56,7 @@ silently matches nothing.
 ```
 src/
   routes/                       file-based routes; __root.tsx is the document shell
-  modules/<feature>/            feature code — `tagging/`, `graph-lab/`
+  modules/<feature>/            feature code — `home/`, `tagging/`, `graph-lab/`
   integrations/tanstack-query/  QueryClient + devtools wiring
   router.tsx                    router construction + SSR query integration
   routeTree.gen.ts              GENERATED — never edit by hand
@@ -100,6 +101,9 @@ data/                           the pipelines' download cache, not committed
 - **Colour means Magic colour.** Tags, lines and panels take the frame colour most of their cards
   share (`colors.ts`; the values are in `graph-lab.css` under `[data-frame]`). Kinds are told
   apart by icon, not by colour. A new kind needs an entry in `kinds.ts`.
+- **Every page sits in `LabPage`**, which brings the top bar, fonts, colours and the Fan Content
+  notice. The home page shows data (`modules/home/data.json`), not a row of bordered boxes; the
+  project owner does not want the generic look.
 - **The stylesheet sets the size of nodes; the stage measures them.** `StageView.prepare()` puts
   them in the page, reads their size and hands it to `layout.ts`. No sizes in TypeScript.
 - **No Wizards logos, mana symbols or card fonts.** Colours are plain circles with a letter, the
