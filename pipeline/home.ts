@@ -1,6 +1,7 @@
 /**
- * Picks the tags and themes on the home page: for every colour, those that
- * belong to it the most. Reads the datasets in public/data, fetches nothing.
+ * Writes what the home page needs from the datasets, so that it does not have
+ * to load them: the tags and themes that belong to each colour the most, and
+ * the names its search looks through. Reads public/data, fetches nothing.
  *
  *   pnpm data:home
  */
@@ -9,7 +10,9 @@ import { Colors } from '../src/modules/graph-lab/colors'
 import { Connections } from '../src/modules/graph-lab/connections'
 import { Graph } from '../src/modules/graph-lab/core/graph'
 import type { GraphFile } from '../src/modules/graph-lab/core/types'
+import { slugify } from '../src/modules/graph-lab/core/slug'
 import type { ByColor, HomeData } from '../src/modules/home/data'
+import type { NameGroup } from '../src/modules/home/names'
 
 const PER_COLOR = 5
 /** Tags that name a colour, or that sort cards for reasons of their own. */
@@ -86,3 +89,58 @@ writeFileSync(out, JSON.stringify(home, null, 1) + '\n')
 for (const row of [home.does, home.shows, home.builds])
   for (const [color, tags] of Object.entries(row))
     console.log(color, tags.map((t) => `${t[1]} ${t[2]}%`).join(' | '))
+
+/** Tokens, emblems and the title cards of starter packs: in the data, but not cards to look up. */
+const NO_CARD = /^(Token|Emblem|Card)\b/
+
+/** Names of one kind, the best known first. */
+function names(
+  { g, connections, colors }: ReturnType<typeof load>,
+  kindId: string,
+  about: Pick<NameGroup, 'label' | 'unit'>,
+): NameGroup {
+  // Some names are used twice; the better known one is the one to find.
+  const byName = new Map<string, number>()
+  Array.from(g.kind.keys())
+    .filter(
+      (v) =>
+        g.kindOf(v).id === kindId &&
+        !(kindId === 'card' && NO_CARD.test(g.info?.[v] ?? '')),
+    )
+    .sort((a, b) => g.pop[b] - g.pop[a])
+    .forEach((v) => {
+      if (!byName.has(g.label[v])) byName.set(g.label[v], v)
+    })
+  const nodes = [...byName.values()]
+  const some = (value: (v: number) => string | null | undefined) =>
+    Object.fromEntries(
+      nodes.flatMap((v, i) => (value(v) ? [[i, value(v)!]] : [])),
+    )
+  return {
+    dataset: g.meta.id,
+    kind: kindId,
+    ...about,
+    names: nodes.map((v) => g.label[v]),
+    frames: nodes.map((v) => colors.frame(v)).join(' '),
+    counts: about.unit
+      ? nodes.map((v) =>
+          about.unit === 'cards' ? connections.cards(v) : g.pop[v],
+        )
+      : undefined,
+    keys: some((v) => (slugify(g.label[v]) === g.key[v] ? null : g.key[v])),
+    alts: some((v) => g.alt?.[v]),
+  }
+}
+
+const groups = [
+  names(tagger, 'card', { label: 'Card' }),
+  names(tagger, 'otag', { label: 'Oracle tag', unit: 'cards' }),
+  names(tagger, 'atag', { label: 'Art tag', unit: 'cards' }),
+  names(edhrec, 'commander', { label: 'Commander', unit: 'decks' }),
+  names(edhrec, 'tag', { label: 'Theme', unit: 'decks' }),
+]
+const list = new URL('../public/data/names.json', import.meta.url)
+writeFileSync(list, JSON.stringify(groups))
+console.log(
+  groups.map((group) => `${group.names.length} ${group.kind}`).join(', '),
+)

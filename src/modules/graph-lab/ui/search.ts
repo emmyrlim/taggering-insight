@@ -1,37 +1,7 @@
 import type { Graph } from '../core/graph'
+import { fold, searchNames } from '../core/search'
+import type { Searchable } from '../core/search'
 import { clear, fmt, h } from './dom'
-
-/** Substring search over node labels. Exact > prefix > word-prefix > anywhere, then by popularity. */
-export function searchNodes(
-  g: Graph,
-  lower: string[],
-  query: string,
-  limit = 12,
-): number[] {
-  const q = query.trim().toLowerCase()
-  if (!q) return []
-  const hits: { v: number; rank: number }[] = []
-  for (let v = 0; v < g.n; v++) {
-    const at = lower[v].indexOf(q)
-    if (at < 0) {
-      // Fall back to alternative names (e.g. tag aliases), ranked below any label match.
-      const alt = g.alt?.[v]
-      if (alt && alt.toLowerCase().includes(q)) hits.push({ v, rank: 4 })
-      continue
-    }
-    let rank = 3
-    if (at === 0) rank = lower[v].length === q.length ? 0 : 1
-    else if (/[\s\-,/]/.test(lower[v][at - 1])) rank = 2
-    hits.push({ v, rank })
-  }
-  hits.sort(
-    (a, b) =>
-      a.rank - b.rank ||
-      g.pop[b.v] - g.pop[a.v] ||
-      lower[a.v].length - lower[b.v].length,
-  )
-  return hits.slice(0, limit).map((x) => x.v)
-}
 
 export interface SearchBoxOptions {
   placeholder: string
@@ -42,7 +12,11 @@ export interface SearchBoxOptions {
 
 /** Text input with a keyboard-navigable result list. */
 export function createSearchBox(g: Graph, opts: SearchBoxOptions): HTMLElement {
-  const lower = g.label.map((s) => s.toLowerCase())
+  const index: Searchable = {
+    names: g.label.map(fold),
+    alts: g.alt?.map((alt) => alt && fold(alt)),
+    weight: g.pop,
+  }
   let results: number[] = []
   let active = 0
 
@@ -96,7 +70,7 @@ export function createSearchBox(g: Graph, opts: SearchBoxOptions): HTMLElement {
   }
 
   input.addEventListener('input', () => {
-    results = searchNodes(g, lower, input.value)
+    results = searchNames(index, input.value)
     active = 0
     render()
   })

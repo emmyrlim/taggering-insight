@@ -100,7 +100,9 @@ pnpm distance tagger "otag:mana rock" "otag:sacrifice outlet"
 ## Data pipelines
 
 `pnpm data` rebuilds every dataset; `pnpm data:tagger` and `pnpm data:edhrec` do one.
-`pnpm data:home` then picks the tags on the home page, those that belong to each colour the most;
+`pnpm data:home` then prepares the home page: it picks the tags that belong to each colour the
+most and writes `names.json`, every name its search box knows, so that nobody has to load a
+dataset (3 MB) to search (0.4 MB, fetched when someone goes to the box);
 `pnpm data` includes it. The
 results in `public/data/` are committed, and the site is exactly as fresh as they are:
 nothing is fetched at build time. The one exception is the price of the card in the middle, which
@@ -190,7 +192,7 @@ src/
     useCardTags.ts            react-query hook against the Scryfall API
     TagList.tsx               a random card, leading to its tags in the explorer
     data.json                 sample tagged cards
-  modules/home/               the home page; data.json is written by pipeline/home.ts
+  modules/home/               the home page and its search; data.json is written by pipeline/home.ts
   modules/graph-lab/          graph experiments
     core/                     graph, shortest routes, similarity, association; no DOM, shared with pipeline/ and test/
     connections.ts            the groups around a node: linked, broader, narrower, often alongside

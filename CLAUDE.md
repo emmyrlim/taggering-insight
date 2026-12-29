@@ -40,7 +40,7 @@ carries `allowBuilds` for esbuild/lightningcss — this is **not** a monorepo.
 | `pnpm generate-routes` | `tsr generate` — regenerates `src/routeTree.gen.ts` |
 | `pnpm test` | Vitest, `test/**/*.test.ts` — graph core and explorer scenes/layout, no DOM |
 | `pnpm data` | Refetch every dataset into `public/data/`; ~700 slow, cached requests |
-| `pnpm data:home` | Pick the home page's tags again from the datasets; no requests |
+| `pnpm data:home` | Redo the home page's tags and search names from the datasets; no requests |
 | `pnpm distance <dataset> <A> <B>` | Distance between two nodes, from the command line |
 
 Run `typecheck`, `lint`, `test`, and `build` before calling work done. `vitest.config.ts`
@@ -101,6 +101,8 @@ data/                           the pipelines' download cache, not committed
 - **Colour means Magic colour.** Tags, lines and panels take the frame colour most of their cards
   share (`colors.ts`; the values are in `graph-lab.css` under `[data-frame]`). Kinds are told
   apart by icon, not by colour. A new kind needs an entry in `kinds.ts`.
+- **The home page never loads a dataset.** Its search uses `public/data/names.json`, fetched on
+  first use. Both search boxes match names with `core/search.ts`; change it there.
 - **Every page sits in `LabPage`**, which brings the top bar, fonts, colours and the Fan Content
   notice. The home page shows data (`modules/home/data.json`), not a row of bordered boxes; the
   project owner does not want the generic look.

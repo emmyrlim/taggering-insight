@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { LabPage } from '#/modules/graph-lab/LabPage'
 import { COLOR_NAMES } from '#/modules/graph-lab/colors'
 import { TagList } from '#/modules/tagging/TagList'
+import { HomeSearch } from './HomeSearch'
 import { HOME } from './data'
 import type { ByColor } from './data'
 import './home.css'
@@ -53,6 +54,7 @@ export function Home() {
               Click any of those to go there, or measure the distance between
               any two.
             </p>
+            <HomeSearch />
             <ul className="ways">
               <li>
                 <Link to="/explorer/$dataset" params={{ dataset: 'tagger' }}>

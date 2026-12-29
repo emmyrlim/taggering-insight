@@ -1,145 +1,505 @@
 {
-  "counts": {
-    "cards": 36605,
-    "oracleTags": 4611,
-    "artTags": 10857,
-    "themes": 369,
-    "commanders": 1803
-  },
-  "card": {
-    "name": "Sol Ring",
-    "image": "https://cards.scryfall.io/normal/front/8/e/8ee443cc-e17a-493b-9c93-1f9e141a30e4.jpg"
-  },
-  "does": {
-    "W": [
-      ["damage-prevention", "damage prevention", 67],
-      ["banish", "banish", 78],
-      ["toughness-boost-to-all", "toughness boost to all", 55],
-      ["prevent-attack", "prevent attack", 69],
-      ["protection", "protection", 50]
-    ],
-    "U": [
-      ["removal-bounce", "removal-bounce", 95],
-      ["counterspell", "counterspell", 88],
-      ["loot", "loot", 81],
-      ["unblockable", "unblockable", 87],
-      ["freeze-creature", "freeze-creature", 78]
-    ],
-    "B": [
-      ["opponent-loses-life", "opponent loses life", 89],
-      ["removal-toughness", "removal-toughness", 88],
-      ["life-for-cards", "life for cards", 95],
-      ["hand-disruption", "hand disruption", 84],
-      ["drain-life", "drain life", 88]
-    ],
-    "R": [
-      ["burn-player", "burn player", 77],
-      ["removal-burn", "removal-burn", 71],
-      ["impulsive-draw", "impulsive draw", 88],
-      ["pinger", "pinger", 70],
-      ["gives-haste", "gives haste", 70]
-    ],
-    "G": [
-      ["land-ramp", "land ramp", 68],
-      ["removal-fight", "removal-fight", 83],
-      ["giant-growth", "giant growth", 70],
-      ["gives-trample", "gives trample", 64],
-      ["extra-land", "extra land", 75]
-    ],
-    "C": [
-      ["tome", "tome", 72],
-      ["egg", "egg", 63],
-      ["mana-rock", "mana rock", 52],
-      ["charge-counters-matter", "charge counters matter", 53],
-      ["crew", "crew", 44]
-    ]
-  },
-  "shows": {
-    "W": [
-      ["angel", "angel", 75],
-      ["cleric", "cleric", 81],
-      ["cathar", "cathar", 72],
-      ["kor", "kor", 68],
-      ["shield", "shield", 53]
-    ],
-    "U": [
-      ["countermagic", "countermagic", 96],
-      ["aquatic-creature", "aquatic creature", 73],
-      ["underwater", "underwater", 87],
-      ["ocean", "ocean", 77],
-      ["wave", "wave", 80]
-    ],
-    "B": [
-      ["zombie", "zombie", 74],
-      ["swamp", "swamp", 79],
-      ["vampire", "vampire", 69],
-      ["purple-magic", "purple magic", 76],
-      ["demon", "demon", 68]
-    ],
-    "R": [
-      ["lava", "lava", 83],
-      ["on-fire", "on fire", 79],
-      ["goblin", "goblin", 68],
-      ["fire-elemental", "fire elemental", 84],
-      ["pyromancy", "pyromancy", 83]
-    ],
-    "G": [
-      ["forest", "forest", 74],
-      ["elf", "elf", 71],
-      ["nature-elemental", "nature elemental", 96],
-      ["plantfolk", "plantfolk", 80],
-      ["tree", "tree", 56]
-    ],
-    "C": [
-      ["golem", "golem", 57],
-      ["construct", "construct", 48],
-      ["machine", "machine", 46],
-      ["gear", "gear", 48],
-      ["pedestal", "pedestal", 47]
-    ]
-  },
-  "builds": {
-    "W": [
-      ["tokens", "Tokens", 52],
-      ["enchantress", "Enchantress", 60],
-      ["auras", "Auras", 61],
-      ["angels", "Angels", 71],
-      ["voltron", "Voltron", 47]
-    ],
-    "U": [
-      ["card-draw", "Card Draw", 55],
-      ["counterspells", "Counterspells", 67],
-      ["artifacts", "Artifacts", 41],
-      ["bounce", "Bounce", 63],
-      ["sea-creatures", "Sea Creatures", 64]
-    ],
-    "B": [
-      ["aristocrats", "Aristocrats", 70],
-      ["sacrifice", "Sacrifice", 69],
-      ["reanimator", "Reanimator", 55],
-      ["lifedrain", "Lifedrain", 64],
-      ["zombies", "Zombies", 64]
-    ],
-    "R": [
-      ["burn", "Burn", 59],
-      ["chaos", "Chaos", 69],
-      ["treasure", "Treasure", 57],
-      ["goblins", "Goblins", 56],
-      ["extra-combats", "Extra Combats", 49]
-    ],
-    "G": [
-      ["ramp", "Ramp", 84],
-      ["plus-1-plus-1-counters", "+1/+1 Counters", 70],
-      ["lands-matter", "Lands Matter", 65],
-      ["stompy", "Stompy", 78],
-      ["zoo", "Zoo", 86]
-    ],
-    "C": [
-      ["eldrazi", "Eldrazi", 68],
-      ["annihilator", "Annihilator", 70],
-      ["devoid", "Devoid", 68],
-      ["tron", "Tron", 56],
-      ["myr", "Myr", 56]
-    ]
-  }
+ "counts": {
+  "cards": 36605,
+  "oracleTags": 4611,
+  "artTags": 10857,
+  "themes": 369,
+  "commanders": 1803
+ },
+ "card": {
+  "name": "Sol Ring",
+  "image": "https://cards.scryfall.io/normal/front/8/e/8ee443cc-e17a-493b-9c93-1f9e141a30e4.jpg"
+ },
+ "does": {
+  "W": [
+   [
+    "damage-prevention",
+    "damage prevention",
+    67
+   ],
+   [
+    "banish",
+    "banish",
+    78
+   ],
+   [
+    "toughness-boost-to-all",
+    "toughness boost to all",
+    55
+   ],
+   [
+    "prevent-attack",
+    "prevent attack",
+    69
+   ],
+   [
+    "protection",
+    "protection",
+    50
+   ]
+  ],
+  "U": [
+   [
+    "removal-bounce",
+    "removal-bounce",
+    95
+   ],
+   [
+    "counterspell",
+    "counterspell",
+    88
+   ],
+   [
+    "loot",
+    "loot",
+    81
+   ],
+   [
+    "unblockable",
+    "unblockable",
+    87
+   ],
+   [
+    "freeze-creature",
+    "freeze-creature",
+    78
+   ]
+  ],
+  "B": [
+   [
+    "opponent-loses-life",
+    "opponent loses life",
+    89
+   ],
+   [
+    "removal-toughness",
+    "removal-toughness",
+    88
+   ],
+   [
+    "life-for-cards",
+    "life for cards",
+    95
+   ],
+   [
+    "hand-disruption",
+    "hand disruption",
+    84
+   ],
+   [
+    "drain-life",
+    "drain life",
+    88
+   ]
+  ],
+  "R": [
+   [
+    "burn-player",
+    "burn player",
+    77
+   ],
+   [
+    "removal-burn",
+    "removal-burn",
+    71
+   ],
+   [
+    "impulsive-draw",
+    "impulsive draw",
+    88
+   ],
+   [
+    "pinger",
+    "pinger",
+    70
+   ],
+   [
+    "gives-haste",
+    "gives haste",
+    70
+   ]
+  ],
+  "G": [
+   [
+    "land-ramp",
+    "land ramp",
+    68
+   ],
+   [
+    "removal-fight",
+    "removal-fight",
+    83
+   ],
+   [
+    "giant-growth",
+    "giant growth",
+    70
+   ],
+   [
+    "gives-trample",
+    "gives trample",
+    64
+   ],
+   [
+    "extra-land",
+    "extra land",
+    75
+   ]
+  ],
+  "C": [
+   [
+    "tome",
+    "tome",
+    72
+   ],
+   [
+    "egg",
+    "egg",
+    63
+   ],
+   [
+    "mana-rock",
+    "mana rock",
+    52
+   ],
+   [
+    "charge-counters-matter",
+    "charge counters matter",
+    53
+   ],
+   [
+    "crew",
+    "crew",
+    44
+   ]
+  ]
+ },
+ "shows": {
+  "W": [
+   [
+    "angel",
+    "angel",
+    75
+   ],
+   [
+    "cleric",
+    "cleric",
+    81
+   ],
+   [
+    "cathar",
+    "cathar",
+    72
+   ],
+   [
+    "kor",
+    "kor",
+    68
+   ],
+   [
+    "shield",
+    "shield",
+    53
+   ]
+  ],
+  "U": [
+   [
+    "countermagic",
+    "countermagic",
+    96
+   ],
+   [
+    "aquatic-creature",
+    "aquatic creature",
+    73
+   ],
+   [
+    "underwater",
+    "underwater",
+    87
+   ],
+   [
+    "ocean",
+    "ocean",
+    77
+   ],
+   [
+    "wave",
+    "wave",
+    80
+   ]
+  ],
+  "B": [
+   [
+    "zombie",
+    "zombie",
+    74
+   ],
+   [
+    "swamp",
+    "swamp",
+    79
+   ],
+   [
+    "vampire",
+    "vampire",
+    69
+   ],
+   [
+    "purple-magic",
+    "purple magic",
+    76
+   ],
+   [
+    "demon",
+    "demon",
+    68
+   ]
+  ],
+  "R": [
+   [
+    "lava",
+    "lava",
+    83
+   ],
+   [
+    "on-fire",
+    "on fire",
+    79
+   ],
+   [
+    "goblin",
+    "goblin",
+    68
+   ],
+   [
+    "fire-elemental",
+    "fire elemental",
+    84
+   ],
+   [
+    "pyromancy",
+    "pyromancy",
+    83
+   ]
+  ],
+  "G": [
+   [
+    "forest",
+    "forest",
+    74
+   ],
+   [
+    "elf",
+    "elf",
+    71
+   ],
+   [
+    "nature-elemental",
+    "nature elemental",
+    96
+   ],
+   [
+    "plantfolk",
+    "plantfolk",
+    80
+   ],
+   [
+    "tree",
+    "tree",
+    56
+   ]
+  ],
+  "C": [
+   [
+    "golem",
+    "golem",
+    57
+   ],
+   [
+    "construct",
+    "construct",
+    48
+   ],
+   [
+    "machine",
+    "machine",
+    46
+   ],
+   [
+    "gear",
+    "gear",
+    48
+   ],
+   [
+    "pedestal",
+    "pedestal",
+    47
+   ]
+  ]
+ },
+ "builds": {
+  "W": [
+   [
+    "tokens",
+    "Tokens",
+    52
+   ],
+   [
+    "enchantress",
+    "Enchantress",
+    60
+   ],
+   [
+    "auras",
+    "Auras",
+    61
+   ],
+   [
+    "angels",
+    "Angels",
+    71
+   ],
+   [
+    "voltron",
+    "Voltron",
+    47
+   ]
+  ],
+  "U": [
+   [
+    "card-draw",
+    "Card Draw",
+    55
+   ],
+   [
+    "counterspells",
+    "Counterspells",
+    67
+   ],
+   [
+    "artifacts",
+    "Artifacts",
+    41
+   ],
+   [
+    "bounce",
+    "Bounce",
+    63
+   ],
+   [
+    "sea-creatures",
+    "Sea Creatures",
+    64
+   ]
+  ],
+  "B": [
+   [
+    "aristocrats",
+    "Aristocrats",
+    70
+   ],
+   [
+    "sacrifice",
+    "Sacrifice",
+    69
+   ],
+   [
+    "reanimator",
+    "Reanimator",
+    55
+   ],
+   [
+    "lifedrain",
+    "Lifedrain",
+    64
+   ],
+   [
+    "zombies",
+    "Zombies",
+    64
+   ]
+  ],
+  "R": [
+   [
+    "burn",
+    "Burn",
+    59
+   ],
+   [
+    "chaos",
+    "Chaos",
+    69
+   ],
+   [
+    "treasure",
+    "Treasure",
+    57
+   ],
+   [
+    "goblins",
+    "Goblins",
+    56
+   ],
+   [
+    "extra-combats",
+    "Extra Combats",
+    49
+   ]
+  ],
+  "G": [
+   [
+    "ramp",
+    "Ramp",
+    84
+   ],
+   [
+    "plus-1-plus-1-counters",
+    "+1/+1 Counters",
+    70
+   ],
+   [
+    "lands-matter",
+    "Lands Matter",
+    65
+   ],
+   [
+    "stompy",
+    "Stompy",
+    78
+   ],
+   [
+    "zoo",
+    "Zoo",
+    86
+   ]
+  ],
+  "C": [
+   [
+    "eldrazi",
+    "Eldrazi",
+    68
+   ],
+   [
+    "annihilator",
+    "Annihilator",
+    70
+   ],
+   [
+    "devoid",
+    "Devoid",
+    68
+   ],
+   [
+    "tron",
+    "Tron",
+    56
+   ],
+   [
+    "myr",
+    "Myr",
+    56
+   ]
+  ]
+ }
 }
