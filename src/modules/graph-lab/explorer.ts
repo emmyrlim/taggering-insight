@@ -371,12 +371,7 @@ export function mountExplorer(
           h('span', null, icon(lookOf(k.id).icon), k.label.toLowerCase()),
         ),
       g.identity !== null &&
-        h(
-          'span',
-          null,
-          ['U', 'R', 'M'].map(sample),
-          'main colour of its cards',
-        ),
+        h('span', null, ['U', 'R', 'M'].map(sample), 'main color of its cards'),
       h(
         'span',
         { class: 'weights' },

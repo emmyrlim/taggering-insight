@@ -72,9 +72,9 @@ export function Home() {
         </section>
 
         <section className="colors">
-          <h2>What belongs to each colour</h2>
+          <h2>What belongs to each color</h2>
           <p className="muted">
-            The bar is how many of a tag’s cards have that colour. Pick one to
+            The bar is how many of a tag’s cards have that color. Pick one to
             start from it.
           </p>
           {ROWS.map((row) => (

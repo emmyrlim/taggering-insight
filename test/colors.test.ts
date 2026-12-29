@@ -39,7 +39,7 @@ describe('Colours', () => {
 
   it('says the colour in words', () => {
     expect(frameName('UR')).toBe('blue and red')
-    expect(frameName('A')).toBe('colourless')
+    expect(frameName('A')).toBe('colorless')
     expect(frameName('')).toBe('')
   })
 })

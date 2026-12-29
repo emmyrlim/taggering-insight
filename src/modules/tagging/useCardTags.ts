@@ -32,6 +32,8 @@ export function useCardTags() {
     },
     // A new card each visit, not each time the window gets the focus back.
     staleTime: Infinity,
+    // There is a card to show instead, so do not wait long.
+    retry: 1,
   })
 
   return { card, isLoading, isError }

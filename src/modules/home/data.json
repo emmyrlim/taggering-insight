@@ -6,6 +6,10 @@
     "themes": 369,
     "commanders": 1803
   },
+  "card": {
+    "name": "Sol Ring",
+    "image": "https://cards.scryfall.io/normal/front/8/e/8ee443cc-e17a-493b-9c93-1f9e141a30e4.jpg"
+  },
   "does": {
     "W": [
       ["damage-prevention", "damage prevention", 67],

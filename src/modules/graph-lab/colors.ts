@@ -9,7 +9,7 @@ export const COLOR_NAMES: Record<string, string> = {
   B: 'black',
   R: 'red',
   G: 'green',
-  C: 'colourless',
+  C: 'colorless',
 }
 
 export function toIdentity(colors: readonly string[]): number {
@@ -89,7 +89,7 @@ function frameOf(colors: readonly string[]): string {
 /** "green", "blue and red", "many colours" */
 export function frameName(frame: string): string {
   if (frame === '') return ''
-  if (frame === 'M') return 'many colours'
+  if (frame === 'M') return 'many colors'
   if (frame === 'A') return COLOR_NAMES.C
   return [...frame].map((color) => COLOR_NAMES[color]).join(' and ')
 }

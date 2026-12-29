@@ -14,6 +14,8 @@ export interface HomeData {
     themes: number
     commanders: number
   }
+  /** Shown when Scryfall has no random card to give. */
+  card: { name: string; image: string }
   does: ByColor
   shows: ByColor
   builds: ByColor

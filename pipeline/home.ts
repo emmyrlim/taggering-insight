@@ -63,6 +63,8 @@ const edhrec = load('edhrec')
 const count = ({ g }: ReturnType<typeof load>, kindId: string) =>
   g.kindCounts[g.kinds.findIndex((k) => k.id === kindId)]
 
+const solRing = tagger.g.byKey('card', 'sol-ring')!
+
 const home: HomeData = {
   counts: {
     cards: count(tagger, 'card'),
@@ -70,6 +72,10 @@ const home: HomeData = {
     artTags: count(tagger, 'atag'),
     themes: count(edhrec, 'tag'),
     commanders: count(edhrec, 'commander'),
+  },
+  card: {
+    name: tagger.g.label[solRing],
+    image: tagger.g.img![solRing]!,
   },
   does: pick(tagger, 'otag', 150),
   shows: pick(tagger, 'atag', 100),
