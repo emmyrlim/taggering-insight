@@ -92,9 +92,18 @@ data/                           the pipelines' download cache, not committed
 - **Clicking a node re-centres the content, not the camera.** The clicked node becomes the
   focus and the ring is rebuilt around it. Do not bring back a persistent force layout that
   pans; that was tried and was not what the project owner wanted.
-- **Node colours live in `graph-lab.css`** (`--card`, `--otag`, `--atag`, `--commander`) and
-  are chosen to stay apart for colour-blind readers on the dark stage; shape repeats the
-  distinction. A new kind needs an entry in `kinds.ts` and a colour checked the same way.
+- **Hovering must never change layout.** Pointing at something may change colours, outlines and
+  line opacity, never a size, a position, or anything it is not connected to. The sentence strip
+  has a fixed height because its text follows the pointer: when it could wrap, the stage resized
+  and the whole graph was laid out again under the pointer. Do not dim everything else either; it
+  flashes the stage as the pointer crosses it.
+- **Colour means Magic colour.** Tags, lines and panels take the frame colour most of their cards
+  share (`colors.ts`; the values are in `graph-lab.css` under `[data-frame]`). Kinds are told
+  apart by icon, not by colour. A new kind needs an entry in `kinds.ts`.
+- **The stylesheet sets the size of nodes; the stage measures them.** `StageView.prepare()` puts
+  them in the page, reads their size and hands it to `layout.ts`. No sizes in TypeScript.
+- **No Wizards logos, mana symbols or card fonts.** Colours are plain circles with a letter, the
+  lettering is Alegreya Sans and Newsreader, and card pictures are shown whole, never cropped.
 - **Tag links are stored once and expanded on load.** `tagger.json` lists a card only under
   its most specific tag; `Graph` passes it up the tag tree. Do not read `edges` directly.
 - **`graph-lab.css` styles plain elements**, all nested under `.graph-lab`. Keep new rules

@@ -1,15 +1,19 @@
+import { Colors } from './colors'
 import { Connections } from './connections'
 import type { Group } from './connections'
 import type { Graph } from './core/graph'
 import { PathFinder } from './core/paths'
 import type { Metric, PathOptions, PathResult } from './core/paths'
 import { Similarity, jaccard, sharedNeighbors } from './core/similarity'
+import { Facts } from './facts'
+import type { Phrase } from './facts'
 import { lookOf } from './kinds'
 import { buildScene } from './scene'
 import type { Budget } from './scene'
 import { add, clear, fmt, h } from './ui/dom'
+import { icon } from './ui/icons'
 import { createSearchBox } from './ui/search'
-import { StageView, cardImage, isMedium, isSmall } from './ui/stageView'
+import { StageView, isMedium, isSmall } from './ui/stageView'
 
 /**
  * What the page address remembers. Nodes are written `<kind>:<key>`, e.g.
@@ -26,9 +30,15 @@ export interface ExplorerSearch {
 }
 
 export interface ExplorerContext {
+  /** Where the search and the buttons go: a strip of the page's top bar. */
+  bar: HTMLElement
   search: ExplorerSearch
   /** `replace` is false when the change is a step the Back button should undo. */
   onSearchChange: (next: ExplorerSearch, replace: boolean) => void
+  /** Go to the previous page address. */
+  onBack: () => void
+  /** Whether that would still be in here. */
+  canGoBack: () => boolean
 }
 
 export interface ExplorerHandle {
@@ -45,8 +55,9 @@ const LIST_LONG = 200
 
 /**
  * The explorer: one node in the middle with everything connected to it around
- * it. Clicking any of those puts it in the middle instead. A second view
- * measures the distance between two nodes and lays the routes out side by side.
+ * it. Clicking any of those puts it in the middle instead. A sentence above says
+ * what is under the pointer. A second view measures the distance between two
+ * nodes and lays the routes out side by side.
  */
 export function mountExplorer(
   root: HTMLElement,
@@ -55,11 +66,14 @@ export function mountExplorer(
 ): ExplorerHandle {
   const connections = new Connections(g)
   const finder = new PathFinder(g)
-  const kindClass = (kind: number) => lookOf(g.kinds[kind].id).cls
-  const swatch = (kind: number) =>
-    h('span', {
-      class: `swatch ${lookOf(g.kinds[kind].id).shape} ${kindClass(kind)}`,
-    })
+  const facts = new Facts(connections)
+  const colors = new Colors(connections)
+  /** Marks a node in a list: its kind by the icon, its colour by the frame around it. */
+  const swatch = (v: number) => {
+    const el = h('span', { class: 'swatch' }, icon(lookOf(g.kindOf(v).id).icon))
+    el.dataset.frame = colors.frame(v)
+    return el
+  }
   let maxDegreeInGraph = 0
   for (let v = 0; v < g.n; v++)
     maxDegreeInGraph = Math.max(maxDegreeInGraph, g.degree(v))
@@ -71,7 +85,9 @@ export function mountExplorer(
   let trail: number[] = []
   /** First node shown of each group around the focus, once paged through. */
   let starts = new Map<string, number>()
-  /** Groups listed in full in the side panel. */
+  /** Whether the side panel lists everything connected to the focus. */
+  let listing = false
+  /** Groups listed in full there. */
   let opened = new Set<string>()
   let a: number | null = null
   let b: number | null = null
@@ -83,12 +99,24 @@ export function mountExplorer(
   let activeRoute = 0
 
   // -------------------------------------------------------------------- dom
-  const view = new StageView(g, {
+  const view = new StageView(connections, facts, colors, {
     onTravel: travel,
     onMore: ({ group, start, shown }) => {
       const next = start + shown.length
       starts.set(group.id, next < group.nodes.length ? next : 0)
       drawStage()
+    },
+    onPoint: say,
+    onLists: () => {
+      listing = !listing
+      render('none')
+    },
+    onMeasure: () => {
+      a = focus
+      if (b === focus) b = null
+      mode = 'distance'
+      measure()
+      render('push')
     },
   })
   const trailBox = h('nav', {
@@ -96,28 +124,33 @@ export function mountExplorer(
     'aria-label': 'Where you have been',
   })
   const notice = h('p', { class: 'stage-notice', hidden: true })
-  const tabs = h('div', { class: 'segmented tabs', role: 'tablist' })
-  const body = h('div', { class: 'panel-body' })
-
-  root.append(
-    h(
-      'div',
-      { class: 'explorer' },
-      h(
-        'aside',
-        { class: 'panel' },
-        createSearchBox(g, {
-          placeholder: `Find a ${listOf(g.kinds.map((k) => k.label.toLowerCase()))}…`,
-          swatch,
-          onPick: travel,
-        }),
-        tabs,
-        body,
-        h('p', { class: 'muted small attribution' }, g.meta.source),
-      ),
-      h('div', { class: 'stage-wrap' }, view.root, trailBox, notice, legend()),
-    ),
+  const sentence = h('p', { class: 'say', 'aria-live': 'polite' })
+  const sheet = h('aside', { class: 'sheet' })
+  const layout = h(
+    'div',
+    { class: 'explorer' },
+    sheet,
+    h('div', { class: 'stage-wrap' }, view.root, trailBox, notice),
   )
+  const barButton = (label: string, onClick: () => void) =>
+    h('button', { type: 'button', onClick }, label)
+  const distance = barButton('Distance', () => {
+    mode = mode === 'distance' ? 'explore' : 'distance'
+    render('push')
+  })
+  const back = barButton('Back', ctx.onBack)
+  ctx.bar.append(
+    icon('search'),
+    createSearchBox(g, {
+      placeholder: `Search for ${listOf(g.kinds.map((k) => k.plural.toLowerCase()))}…`,
+      swatch,
+      onPick: travel,
+    }),
+    distance,
+    back,
+    barButton('Random', () => travel(randomNode())),
+  )
+  root.append(h('div', { class: 'strip' }, sentence, legend()), layout)
 
   // ---------------------------------------------------------------- actions
   /** Put v in the middle. */
@@ -161,28 +194,107 @@ export function mountExplorer(
     return top
   }
 
+  /** Somewhere with enough around it to be worth a visit. */
+  function randomNode(): number {
+    let v = focus
+    for (let i = 0; i < 40; i++) {
+      v = Math.floor(Math.random() * g.n)
+      if (v !== focus && g.degree(v) > 3 && connections.of(v).length > 2) break
+    }
+    return v
+  }
+
   // -------------------------------------------------------------- rendering
   function render(history: 'push' | 'replace' | 'none'): void {
     // Going back along the trail shortens it again.
     const at = trail.lastIndexOf(focus)
     trail = at >= 0 ? trail.slice(0, at + 1) : [...trail, focus]
+    renderSheet()
     drawStage()
-    renderTabs()
-    clear(body)
-    if (mode === 'explore') renderFocus()
-    else renderDistance()
     renderTrail()
+    say(null)
+    back.disabled = !ctx.canGoBack()
+    distance.setAttribute('aria-pressed', String(mode === 'distance'))
     if (history !== 'none') writeSearch(history === 'replace')
+  }
+
+  /** Put a node into words, or whatever is in the middle when the pointer is on nothing. */
+  function say(v: number | null): void {
+    let phrase: Phrase
+    if (mode === 'explore')
+      phrase = v === null ? facts.describe(focus) : facts.relate(focus, v)
+    else if (v !== null) phrase = facts.describe(v)
+    else if (a === null || b === null)
+      phrase = ['Pick any two things to see how far apart they are']
+    else if (!result || result.paths.length === 0)
+      phrase = [
+        { strong: g.label[a] },
+        ' and ',
+        { strong: g.label[b] },
+        ' are not connected',
+      ]
+    else
+      phrase = [
+        { strong: g.label[a] },
+        ' and ',
+        { strong: g.label[b] },
+        ' are ',
+        { strong: `${result.hops} ${result.hops === 1 ? 'hop' : 'hops'}` },
+        ' apart',
+      ]
+    clear(sentence)
+    add(
+      sentence,
+      phrase.map((part) =>
+        typeof part === 'string' ? part : h('b', null, part.strong),
+      ),
+    )
+  }
+
+  function renderSheet(): void {
+    const open = mode === 'distance' || listing
+    layout.classList.toggle('with-sheet', open)
+    sheet.hidden = !open
+    clear(sheet)
+    if (!open) return
+    sheet.append(
+      h(
+        'header',
+        { class: 'sheet-head' },
+        h('h2', null, mode === 'distance' ? 'Distance' : g.label[focus]),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'icon-button',
+            'aria-label': 'Close',
+            onClick: () => {
+              const measuring = mode === 'distance'
+              mode = 'explore'
+              listing = false
+              render(measuring ? 'push' : 'none')
+            },
+          },
+          '×',
+        ),
+      ),
+    )
+    if (mode === 'distance') renderDistance()
+    else renderLists()
+    sheet.append(h('p', { class: 'muted small source' }, g.meta.source))
   }
 
   /** How much fits around the focus without crowding. */
   function budget(): Budget {
-    const { w, h: height } = view.size
-    const area = w * height
-    if (isSmall(view.size)) return { cards: 4, tags: 3, ghosts: 1 }
-    if (isMedium(view.size)) return { cards: 8, tags: 5, ghosts: 2 }
-    if (area < 850_000) return { cards: 12, tags: 6, ghosts: 2 }
-    return { cards: 16, tags: 8, ghosts: 3 }
+    const { h: height } = view.size
+    if (isSmall(view.size)) {
+      if (height < 380) return { cards: 1, tags: 1, family: 1, ghosts: 0 }
+      if (height < 560) return { cards: 2, tags: 1, family: 1, ghosts: 0 }
+      return { cards: 3, tags: 2, family: 1, ghosts: 0 }
+    }
+    if (isMedium(view.size))
+      return { cards: height < 660 ? 4 : 5, tags: 4, family: 2, ghosts: 1 }
+    return { cards: 7, tags: 5, family: 3, ghosts: 2 }
   }
 
   function drawStage(): void {
@@ -218,29 +330,8 @@ export function mountExplorer(
     notice.hidden = false
     notice.textContent =
       a === null || b === null
-        ? 'Pick a start and an end on the left.'
+        ? 'Pick a start and an end.'
         : 'No route between these two under the current settings.'
-  }
-
-  function renderTabs(): void {
-    clear(tabs)
-    const tab = (value: typeof mode, label: string) =>
-      h(
-        'button',
-        {
-          type: 'button',
-          role: 'tab',
-          class: mode === value ? 'active' : '',
-          'aria-selected': mode === value ? 'true' : 'false',
-          onClick: () => {
-            if (mode === value) return
-            mode = value
-            render('push')
-          },
-        },
-        label,
-      )
-    tabs.append(tab('explore', 'Explore'), tab('distance', 'Distance'))
   }
 
   function renderTrail(): void {
@@ -264,23 +355,36 @@ export function mountExplorer(
     })
   }
 
+  /** What the marks on the page mean. */
   function legend(): HTMLElement {
-    const line = (cls: string, text: string) =>
+    const marks = g.kinds.filter((k) => !lookOf(k.id).picture)
+    const sample = (frame: string) => {
+      const el = h('i', { class: 'sample' })
+      el.dataset.frame = frame
+      return el
+    }
+    return h(
+      'p',
+      { class: 'key' },
+      marks.length > 1 &&
+        marks.map((k) =>
+          h('span', null, icon(lookOf(k.id).icon), k.label.toLowerCase()),
+        ),
+      g.identity !== null &&
+        h(
+          'span',
+          null,
+          ['U', 'R', 'M'].map(sample),
+          'main colour of its cards',
+        ),
       h(
         'span',
-        { class: 'legend-item' },
-        h('i', { class: `line ${cls}` }),
-        text,
-      )
-    return h(
-      'div',
-      { class: 'legend' },
-      g.kinds.map((k, i) =>
-        h('span', { class: 'legend-item' }, swatch(i), k.plural),
+        { class: 'weights' },
+        [1, 2.5, 4].map((width) =>
+          h('i', { style: `border-width: ${width}px` }),
+        ),
+        g.weights ? 'stronger link' : 'more in common',
       ),
-      line('solid', 'linked'),
-      line('dashed', 'often together'),
-      line('faint', 'where it leads next'),
     )
   }
 
@@ -288,65 +392,17 @@ export function mountExplorer(
     return h(
       onClick ? 'button' : 'span',
       { class: 'chip', type: onClick ? 'button' : null, onClick },
-      swatch(g.kind[v]),
-      g.label[v],
+      swatch(v),
+      h('span', { class: 'name' }, g.label[v]),
     )
   }
 
   // ------------------------------------------------------------- side panel
-  function renderFocus(): void {
-    const kind = g.kindOf(focus)
-    const image = cardImage(g, focus, 'normal')
+  function renderLists(): void {
     const alt = g.alt?.[focus]
-    const info = g.info?.[focus]
-    const url = g.url?.[focus]
-    add(
-      body,
-      h(
-        'header',
-        { class: `focus-head ${kindClass(g.kind[focus])}` },
-        image &&
-          h('img', {
-            src: image,
-            alt: '',
-            onError: (e: Event) => (e.target as HTMLElement).remove(),
-          }),
-        h(
-          'div',
-          null,
-          h('h2', null, g.label[focus]),
-          h('p', { class: 'kind-line' }, swatch(g.kind[focus]), kind.label),
-          info && h('p', { class: 'small' }, info),
-          alt && h('p', { class: 'muted small' }, `Also called ${alt}`),
-          url &&
-            h(
-              'a',
-              {
-                class: 'small',
-                href: url,
-                target: '_blank',
-                rel: 'noopener noreferrer',
-              },
-              `Open on ${siteName(url)} ↗`,
-            ),
-        ),
-      ),
-      h(
-        'button',
-        {
-          type: 'button',
-          onClick: () => {
-            a = focus
-            if (b === focus) b = null
-            mode = 'distance'
-            measure()
-            render('push')
-          },
-        },
-        'Measure distance from here',
-      ),
-      connections.of(focus).map(renderGroup),
-    )
+    if (alt)
+      sheet.append(h('p', { class: 'muted small' }, `Also called ${alt}`))
+    sheet.append(...connections.of(focus).map(renderGroup))
   }
 
   /** One group as a list: the first few, or all of it with a filter. */
@@ -376,8 +432,7 @@ export function mountExplorer(
           'h3',
           null,
           group.title,
-          group.relation !== 'beside' &&
-            h('span', { class: 'muted num' }, fmt.format(group.nodes.length)),
+          h('span', { class: 'muted' }, facts.unit(focus, group)),
         ),
         open &&
           group.nodes.length > 20 &&
@@ -411,7 +466,6 @@ export function mountExplorer(
   }
 
   function linkRow(group: Group, u: number): HTMLElement {
-    const strength = group.relation === 'link' ? linkStrength(focus, u) : null
     return h(
       'button',
       {
@@ -419,23 +473,12 @@ export function mountExplorer(
         class: 'link-row',
         onClick: () => travel(u),
         onPointerenter: () => view.hover(u),
-        onPointerleave: () => view.hover(null),
+        onPointerleave: () => view.leave(),
       },
-      swatch(g.kind[u]),
+      swatch(u),
       h('span', { class: 'link-label' }, g.label[u]),
-      strength !== null &&
-        h(
-          'span',
-          { class: 'muted num', title: g.meta.weightLabel ?? 'link strength' },
-          `${Math.round(strength * 100)}%`,
-        ),
+      h('span', { class: 'muted' }, facts.figure(focus, group, u)),
     )
-  }
-
-  function linkStrength(v: number, u: number): number | null {
-    if (!g.weights) return null
-    const at = g.neighbors(v).indexOf(u)
-    return at < 0 ? null : g.weights[g.offsets[v] + at]
   }
 
   function endpointSlot(which: 'a' | 'b'): HTMLElement {
@@ -462,7 +505,7 @@ export function mountExplorer(
         'button',
         {
           type: 'button',
-          class: 'icon',
+          class: 'icon-button',
           'aria-label': `Clear ${which.toUpperCase()}`,
           onClick: () => setEndpoint(which, null),
         },
@@ -514,7 +557,7 @@ export function mountExplorer(
       )
 
     add(
-      body,
+      sheet,
       endpointSlot('a'),
       endpointSlot('b'),
       h(
@@ -562,7 +605,7 @@ export function mountExplorer(
     )
 
     if (a === null || b === null) {
-      body.append(
+      sheet.append(
         h(
           'p',
           { class: 'muted small' },
@@ -572,7 +615,7 @@ export function mountExplorer(
       return
     }
     if (!result || result.paths.length === 0) {
-      body.append(
+      sheet.append(
         h(
           'p',
           { class: 'result-empty' },
@@ -583,7 +626,7 @@ export function mountExplorer(
     }
 
     const best = result.paths[0]
-    const facts: (HTMLElement | false)[] = [
+    const stats: (HTMLElement | false)[] = [
       h(
         'div',
         { class: 'stat' },
@@ -611,13 +654,13 @@ export function mountExplorer(
         h('span', null, 'bits'),
       ),
     ]
-    body.append(h('div', { class: 'stats' }, facts))
+    sheet.append(h('div', { class: 'stats' }, stats))
 
     if (g.kind[a] === g.kind[b] && a !== b) {
       // Only what a route may pass through, so that this agrees with the distance.
       const counts = (kind: number) => allowKinds[kind]
       const shared = sharedNeighbors(g, a, b, counts).length
-      body.append(
+      sheet.append(
         h(
           'p',
           { class: 'small' },
@@ -662,7 +705,7 @@ export function mountExplorer(
       )
     })
     const more = metric === 'hops' && result.shortestCount > result.paths.length
-    body.append(
+    sheet.append(
       h(
         'h3',
         null,
@@ -739,6 +782,8 @@ export function mountExplorer(
 
   return {
     sync: (search) => {
+      // By now the address has changed, whoever changed it.
+      back.disabled = !ctx.canGoBack()
       const print = fingerprint(search)
       const known = pending.indexOf(print)
       if (known >= 0) {
@@ -752,6 +797,7 @@ export function mountExplorer(
     destroy: () => {
       view.destroy()
       clear(root)
+      clear(ctx.bar)
     },
   }
 }
@@ -760,17 +806,11 @@ function fingerprint(s: ExplorerSearch): string {
   return JSON.stringify([s.sel, s.view, s.a, s.b, s.metric, s.hub])
 }
 
-function siteName(url: string): string {
-  const host = new URL(url).hostname
-  if (host.startsWith('tagger.')) return 'Tagger'
-  return host.includes('edhrec') ? 'EDHREC' : 'Scryfall'
-}
-
-/** "card or tag", "card, theme or commander" */
+/** "cards and tags", "cards, themes and commanders" */
 function listOf(words: string[]): string {
   return words.length < 2
     ? words.join('')
-    : `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}`
+    : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`
 }
 
 function formatCount(n: number): string {

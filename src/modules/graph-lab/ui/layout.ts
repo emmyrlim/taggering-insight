@@ -35,9 +35,9 @@ interface Item extends Box {
 
 const TAU = Math.PI * 2
 const EDGE = 8
-/** Kept free for the trail above and the legend below. */
-const TOP = 42
-const BOTTOM = 40
+/** Kept free for the trail above. */
+const TOP = 34
+const BOTTOM = 10
 
 /**
  * Where a sector sits, going clockwise from the right: cards, then narrower tags
@@ -63,7 +63,8 @@ export function layoutFocus(
   const tall = stage.h > stage.w * 1.1
   const focus: Box = { x: cx, y: cy, ...metrics.focus }
   const rx = Math.min(stage.w * 0.33, 460)
-  const ry = Math.min(stage.h * 0.33, 380)
+  // A tall screen has to make up in height for what it lacks in width.
+  const ry = Math.min(stage.h * (tall ? 0.39 : 0.33), 380)
 
   const sectors = [...scene.sectors].sort(
     (a, b) =>
@@ -111,6 +112,14 @@ export function layoutFocus(
     )
     angle += span
   })
+
+  // On a low screen a card fits beside the middle, but neither above nor below it.
+  for (const a of near.values()) {
+    if (focus.h / 2 + 16 + a.h + TOP <= cy) continue
+    const clear = (focus.w + a.w) / 2 + 24
+    if (Math.abs(a.x - cx) >= clear) continue
+    a.x = a.tx = cx + (a.x < cx ? -clear : clear)
+  }
 
   const ring = [...near.values(), ...hubs.values()]
   relax(ring, [pad(focus, 16)], stage, 9, 260)
@@ -239,18 +248,28 @@ function separate(items: Item[], fixed: Box[], stage: Size, gap: number): void {
   const order = [...items].sort((a, b) => b.w * b.h - a.w * a.h)
   for (const a of [...order, ...order]) {
     if (free(a, a)) continue
-    search: for (let r = 6; r < Math.max(stage.w, stage.h) / 2; r += 6) {
-      const turns = Math.min(48, 8 + Math.floor(r / 6) * 2)
-      for (let i = 0; i < turns; i++) {
-        const angle = (i / turns) * TAU
-        const x = a.x + r * Math.cos(angle)
-        const y = a.y + r * Math.sin(angle)
-        if (!free({ x, y, w: a.w, h: a.h }, a)) continue
-        a.x = x
-        a.y = y
-        break search
+    // The nearest free spot touches something on each axis, unless it is straight across.
+    const others = [...fixed, ...items.filter((other) => other !== a)]
+    const reach = gap + 0.01
+    const xs = [a.x, a.w / 2 + EDGE, stage.w - a.w / 2 - EDGE]
+    const ys = [a.y, a.h / 2 + TOP, stage.h - a.h / 2 - BOTTOM]
+    for (const b of others) {
+      xs.push(b.x - (a.w + b.w) / 2 - reach, b.x + (a.w + b.w) / 2 + reach)
+      ys.push(b.y - (a.h + b.h) / 2 - reach, b.y + (a.h + b.h) / 2 + reach)
+    }
+    let best = Infinity
+    let spot: Box = a
+    for (const x of xs) {
+      for (const y of ys) {
+        const far = Math.hypot(x - a.x, y - a.y)
+        const box = { x, y, w: a.w, h: a.h }
+        if (far >= best || !free(box, a)) continue
+        best = far
+        spot = box
       }
     }
+    a.x = spot.x
+    a.y = spot.y
   }
 }
 

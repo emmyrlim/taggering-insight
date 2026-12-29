@@ -1,12 +1,20 @@
 import { select } from 'd3-selection'
 import { zoom, zoomIdentity, zoomTransform } from 'd3-zoom'
 import type { D3ZoomEvent, ZoomBehavior } from 'd3-zoom'
+import { frameName } from '../colors'
+import type { Colors } from '../colors'
+import type { Connections } from '../connections'
 import type { Graph } from '../core/graph'
+import type { Facts } from '../facts'
 import { lookOf } from '../kinds'
 import type { FocusScene, Sector } from '../scene'
-import { clear, fmt, h } from './dom'
+import { fmt, h } from './dom'
+import { icon } from './icons'
+import { cardImage, cardPicture, picture } from './images'
 import { layoutFocus, layoutRoutes } from './layout'
 import type { Box, Size } from './layout'
+import { middle } from './middle'
+import type { MiddleHandlers } from './middle'
 
 export interface RouteScene {
   a: number
@@ -15,14 +23,23 @@ export interface RouteScene {
   active: number
 }
 
-export interface StageHandlers {
+export interface StageHandlers extends MiddleHandlers {
   /** A node was chosen, by click or keyboard. */
   onTravel: (v: number) => void
   /** A sector heading was clicked: show the next page of it. */
   onMore: (sector: Sector) => void
+  /** The pointer or the keyboard is on a node, or on none any more. */
+  onPoint: (v: number | null) => void
 }
 
 type Role = 'focus' | 'near' | 'ghost'
+
+/** A node about to go on stage. */
+interface Part {
+  el: HTMLElement
+  role: Role
+  size: Size
+}
 
 /** What a node looks like at one moment of the animation. */
 interface Pose {
@@ -35,17 +52,15 @@ interface Pose {
 interface Actor {
   el: HTMLElement
   role: Role
-  box: Box
+  size: Size
   now: Pose
   from: Pose
   to: Pose
-  /** Start of this node's own movement, as a share of the whole transition. */
-  delay: number
   leaving: boolean
 }
 
 type LinkStyle =
-  'spoke' | 'beside' | 'chord' | 'hint' | 'hint shared' | 'route' | 'route-alt'
+  'spoke' | 'chord' | 'hint' | 'hint shared' | 'route' | 'route-alt'
 
 interface Wire {
   path: SVGPathElement
@@ -54,14 +69,18 @@ interface Wire {
   style: LinkStyle
   /** Heading the link is bundled through. */
   hub: string | null
+  /** Thickness; the stylesheet decides if left out. */
+  width?: number
   leaving: boolean
 }
 
-const TRAVEL_MS = 760
-/** Room for the name under a card, up to two lines. */
-const CAPTION = 28
+const TRAVEL_MS = 420
+/** How long the pointer rests on a card before it is shown at a readable size. */
+const PEEK_MS = 320
+const LEAVE_MS = 90
+const PEEK: Size = { w: 250, h: 348 }
 const SVG = 'http://www.w3.org/2000/svg'
-const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif'
+const FONTS = ['800 15px "Alegreya Sans"', '500 15px "Alegreya Sans"']
 
 /**
  * Draws a scene: one node in the middle, everything connected to it around it,
@@ -70,13 +89,16 @@ const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif'
  * that was clicked, and the rest fade away.
  *
  * Nodes are HTML, links are SVG, and both live in one "world" that pans and zooms.
+ * The stylesheet decides how large a node is; it is measured before it is placed.
  */
 export class StageView {
   readonly root: HTMLElement
   private world = h('div', { class: 'world' })
   private wires = document.createElementNS(SVG, 'svg')
-  /** Details of the node under the pointer. */
-  private preview = h('aside', { class: 'preview', hidden: true })
+  /** The card under the pointer, at a readable size. */
+  private peek = h('div', { class: 'peek', hidden: true })
+  private peekTimer = 0
+  private leaveTimer = 0
   private actors = new Map<number, Actor>()
   private links = new Map<string, Wire>()
   private hubs = new Map<string, { el: HTMLElement; box: Box }>()
@@ -87,13 +109,17 @@ export class StageView {
   private hovered: number | null = null
   private zoom: ZoomBehavior<HTMLElement, unknown>
   private resizer: ResizeObserver
-  private text = document.createElement('canvas').getContext('2d')!
   private calm = matchMedia('(prefers-reduced-motion: reduce)')
 
+  private g: Graph
+
   constructor(
-    private g: Graph,
+    private connections: Connections,
+    private facts: Facts,
+    private colors: Colors,
     private handlers: StageHandlers,
   ) {
+    this.g = connections.g
     this.wires.classList.add('wires')
     this.world.append(this.wires)
     this.root = h(
@@ -109,7 +135,7 @@ export class StageView {
         },
         'Reset zoom',
       ),
-      this.preview,
+      this.peek,
     )
     this.zoom = zoom<HTMLElement, unknown>()
       .scaleExtent([0.5, 4])
@@ -122,9 +148,15 @@ export class StageView {
     this.root.addEventListener('pointerleave', () => this.hover(null))
     this.resizer = new ResizeObserver(() => this.redraw())
     this.resizer.observe(this.root)
+    // Names take a different width once the lettering is in.
+    void Promise.all(FONTS.map((font) => document.fonts.load(font))).then(() =>
+      this.redraw(),
+    )
   }
 
   destroy(): void {
+    clearTimeout(this.peekTimer)
+    clearTimeout(this.leaveTimer)
     cancelAnimationFrame(this.frame)
     this.resizer.disconnect()
     this.root.remove()
@@ -137,7 +169,6 @@ export class StageView {
   showFocus(scene: FocusScene): void {
     this.scene = scene
     this.routes = null
-    this.root.dataset.kind = lookOf(this.g.kindOf(scene.focus).id).cls
     this.root.classList.remove('routing')
     this.drawFocus(TRAVEL_MS)
   }
@@ -145,7 +176,6 @@ export class StageView {
   showRoutes(scene: RouteScene): void {
     this.routes = scene
     this.scene = null
-    this.root.dataset.kind = ''
     this.root.classList.add('routing')
     this.drawRoutes(TRAVEL_MS)
   }
@@ -157,26 +187,38 @@ export class StageView {
 
   // ---------------------------------------------------------------- scenes
   private drawFocus(duration: number): void {
-    const { scene, g, size } = this
+    const { scene, g, facts, size } = this
     if (!scene || size.w === 0) return
-    const small = isSmall(size)
-    this.root.classList.toggle('small', small)
-    const layout = layoutFocus(scene, size, (kind) => g.kinds[kind].id, {
-      focus: this.measure(scene.focus, 'focus', small),
-      near: (v) => this.measure(v, 'near', small),
-      ghost: (v) => this.measure(v, 'ghost', small),
-      hub: (sector) => ({
-        w: this.width(this.hubText(sector), '600 11px', 220) + 30,
-        h: 22,
-      }),
-      isPicture: (kind) => lookOf(g.kinds[kind].id).shape === 'card',
-    })
+    this.fit()
+    const { focus } = scene
+    const cast = new Map<number, { role: Role; figure?: string }>()
+    cast.set(focus, { role: 'focus' })
+    for (const { group, shown } of scene.sectors)
+      for (const v of shown)
+        cast.set(v, { role: 'near', figure: facts.figure(focus, group, v) })
+    for (const { node } of scene.ghosts) cast.set(node, { role: 'ghost' })
+    const parts = this.prepare(cast)
+    this.makeHubs(scene)
 
-    const cast = new Map<number, { role: Role; box: Box }>()
-    cast.set(scene.focus, { role: 'focus', box: layout.focus })
-    for (const [v, box] of layout.near) cast.set(v, { role: 'near', box })
-    for (const [v, box] of layout.ghosts) cast.set(v, { role: 'ghost', box })
-    this.recast(cast, scene.focus, duration)
+    const room = (v: number, x: number, y: number) => {
+      const { w, h: height } = parts.get(v)!.size
+      return { w: w + x, h: height + y }
+    }
+    const layout = layoutFocus(scene, size, (kind) => g.kinds[kind].id, {
+      focus: room(focus, 0, 0),
+      near: (v) => room(v, 8, 6),
+      ghost: (v) => room(v, 2, 2),
+      hub: (sector) => {
+        const { w, h: height } = this.hubs.get(sector.group.id)!.box
+        return { w: w + 4, h: height + 4 }
+      },
+      isPicture: (kind) => lookOf(g.kinds[kind].id).picture,
+    })
+    this.recast(
+      parts,
+      new Map([[focus, layout.focus], ...layout.near, ...layout.ghosts]),
+      focus,
+    )
 
     const wires: Omit<Wire, 'path' | 'leaving'>[] = []
     for (const ghost of scene.ghosts) {
@@ -192,26 +234,41 @@ export class StageView {
     }
     for (const [a, b] of scene.chords)
       wires.push({ a, b, style: 'chord', hub: null })
-    for (const sector of scene.sectors) {
-      const style = sector.group.relation === 'beside' ? 'beside' : 'spoke'
-      for (const v of sector.shown)
-        wires.push({ a: scene.focus, b: v, style, hub: sector.group.id })
-    }
+    for (const { group, shown } of scene.sectors)
+      for (const v of shown)
+        wires.push({
+          a: focus,
+          b: v,
+          style: 'spoke',
+          hub: group.id,
+          width: 1 + 5 * facts.share(focus, group, v),
+        })
     this.rewire(wires)
-    this.placeHubs(scene, layout.hubs)
+    this.placeHubs(layout.hubs)
     this.animate(duration)
   }
 
   private drawRoutes(duration: number): void {
     const { routes: scene, size } = this
     if (!scene || size.w === 0) return
-    const small = isSmall(size)
-    const boxes = layoutRoutes(scene.routes, scene.active, size, (v) =>
-      this.measure(v, 'near', small),
+    this.fit()
+    const isPicture = (v: number) => lookOf(this.g.kindOf(v).id).picture
+    const parts = this.prepare(
+      new Map(
+        scene.routes.flat().map((v) => [
+          v,
+          {
+            role: 'near',
+            figure: isPicture(v) ? '' : fmt.format(this.connections.cards(v)),
+          },
+        ]),
+      ),
     )
-    const cast = new Map<number, { role: Role; box: Box }>()
-    for (const [v, box] of boxes) cast.set(v, { role: 'near', box })
-    this.recast(cast, null, duration)
+    const boxes = layoutRoutes(scene.routes, scene.active, size, (v) => {
+      const { w, h: height } = parts.get(v)!.size
+      return { w: w + 8, h: height + 6 }
+    })
+    this.recast(parts, boxes, null)
 
     const chosen = new Set(scene.routes.at(scene.active))
     for (const [v, actor] of this.actors) {
@@ -235,16 +292,48 @@ export class StageView {
       }
     })
     this.rewire([...wires.values()])
-    this.placeHubs(null, new Map())
+    this.dropHubs()
     this.animate(duration)
   }
 
+  /** Tells the stylesheet how much room there is. */
+  private fit(): void {
+    this.root.classList.toggle('small', isSmall(this.size))
+    this.root.classList.toggle('medium', isMedium(this.size))
+    this.root.classList.toggle('short', this.size.h < 560)
+  }
+
   // ----------------------------------------------------------------- nodes
-  /** Give every node in the new scene an element and a destination; send the others off. */
+  /** An element for every node of the next scene, measured. Nodes that keep their role keep their element. */
+  private prepare(
+    cast: ReadonlyMap<number, { role: Role; figure?: string }>,
+  ): Map<number, Part> {
+    const parts = new Map<number, Part>()
+    for (const [v, { role, figure }] of cast) {
+      const old = this.actors.get(v)
+      let el: HTMLElement
+      if (old && old.role === role && !old.leaving) {
+        el = old.el
+        const shown = el.querySelector('.figure')
+        if (shown) shown.textContent = figure ?? ''
+      } else {
+        el = this.element(v, role, figure)
+        el.style.setProperty('--fade', '0')
+        this.world.append(el)
+      }
+      parts.set(v, { el, role, size: { w: 0, h: 0 } })
+    }
+    // Read only after everything is in, so that the page is laid out once.
+    for (const part of parts.values())
+      part.size = { w: part.el.offsetWidth, h: part.el.offsetHeight }
+    return parts
+  }
+
+  /** Give every node in the new scene its destination; send the others off. */
   private recast(
-    cast: Map<number, { role: Role; box: Box }>,
+    parts: Map<number, Part>,
+    boxes: ReadonlyMap<number, Box>,
     focus: number | null,
-    duration: number,
   ): void {
     this.hover(null)
     // Where the new focus was a moment ago: new nodes come from there, old ones move away from it.
@@ -254,211 +343,165 @@ export class StageView {
       ? { x: w / 2 - origin.x, y: height / 2 - origin.y }
       : { x: 0, y: 0 }
 
+    // Hints that found no room.
+    for (const [v, part] of parts) {
+      if (boxes.has(v)) continue
+      parts.delete(v)
+      if (this.actors.get(v)?.el !== part.el) part.el.remove()
+    }
+
     for (const [v, actor] of this.actors) {
-      if (cast.has(v)) continue
+      if (parts.has(v)) continue
       actor.leaving = true
       actor.el.classList.add('leaving')
       actor.from = { ...actor.now }
       actor.to = {
-        x: actor.now.x + travel.x * 0.55,
-        y: actor.now.y + travel.y * 0.55,
-        scale: actor.now.scale * 0.7,
+        x: actor.now.x + travel.x * 0.4,
+        y: actor.now.y + travel.y * 0.4,
+        scale: actor.now.scale,
         opacity: 0,
       }
-      actor.delay = 0
     }
 
-    let order = 0
-    for (const [v, { role, box }] of cast) {
+    for (const [v, { el, role, size }] of parts) {
       const old = this.actors.get(v)
-      const to: Pose = { x: box.x, y: box.y, scale: 1, opacity: 1 }
-      if (old && old.role === role && !old.leaving) {
-        old.box = box
-        fit(old.el, box)
+      const { x, y } = boxes.get(v)!
+      const to: Pose = { x, y, scale: 1, opacity: 1 }
+      if (old && old.el === el) {
+        old.size = size
         old.from = { ...old.now }
         old.to = to
-        old.delay = 0
-        old.el.classList.remove('off-route')
-        delete old.el.dataset.end
+        el.classList.remove('off-route')
+        delete el.dataset.end
         continue
       }
-      const el = this.element(v, role, box)
       // Changing role swaps the element; scaling it to the old size hides the cut.
       const from: Pose = old
         ? {
             x: old.now.x,
             y: old.now.y,
-            scale: (old.box.h * old.now.scale) / box.h,
+            scale: Math.min(1.6, (old.size.h * old.now.scale) / size.h),
             opacity: Math.max(0.35, old.now.opacity),
           }
         : {
             x: origin?.x ?? w / 2,
             y: origin?.y ?? height / 2,
-            scale: 0.2,
+            scale: 0.6,
             opacity: 0,
           }
       if (old) old.el.remove()
-      const delay =
-        old || duration === 0
-          ? 0
-          : role === 'ghost'
-            ? 0.3
-            : 0.06 + Math.min(0.2, order++ * 0.006)
       this.actors.set(v, {
         el,
         role,
-        box,
+        size,
         now: { ...from },
         from,
         to,
-        delay,
         leaving: false,
       })
-      this.world.append(el)
     }
   }
 
-  private measure(v: number, role: Role, small: boolean): Size {
-    const { g } = this
-    const { shape } = lookOf(g.kindOf(v).id)
-    const label = g.label[v]
-    if (role === 'focus') {
-      if (shape === 'card')
-        return small ? { w: 100, h: 140 } : { w: 190, h: 265 }
-      const text = this.width(
-        label,
-        `700 ${small ? 16 : 22}px`,
-        small ? 150 : 300,
-      )
-      if (shape === 'hex')
-        return {
-          w: small ? Math.max(120, text + 56) : Math.max(220, text + 84),
-          h: small ? 58 : 92,
-        }
-      return {
-        w: small ? Math.max(84, text + 8) : Math.max(180, text + 20),
-        h: small ? 118 : 210,
-      }
-    }
-    if (role === 'near') {
-      if (shape === 'card')
-        return small
-          ? { w: 58, h: 67 + CAPTION }
-          : isMedium(this.size)
-            ? { w: 72, h: 76 + CAPTION }
-            : { w: 84, h: 89 + CAPTION }
-      const max = shape === 'hex' ? 92 : 78
-      const text = this.width(label, '600 13px', small ? max : 172)
-      return shape === 'hex' ? { w: text + 36, h: 30 } : { w: text + 58, h: 36 }
-    }
-    if (shape === 'card') return { w: 22, h: 31 }
-    return {
-      w: this.width(label, '500 11px', 104) + (shape === 'hex' ? 22 : 30),
-      h: 18,
-    }
-  }
-
-  /** Width of a line of text, up to the point where it gets cut off. */
-  private width(text: string, font: string, max: number): number {
-    this.text.font = `${font} ${FONT}`
-    return Math.ceil(Math.min(max, this.text.measureText(text).width + 1))
-  }
-
-  private element(v: number, role: Role, box: Box): HTMLElement {
+  private element(v: number, role: Role, figure?: string): HTMLElement {
     const { g } = this
     const kind = g.kindOf(v)
     const look = lookOf(kind.id)
-    const label = g.label[v]
-    const count = this.countLine(v)
+    const frame = this.colors.frame(v)
+    const shape = `node ${role} ${look.picture ? 'card' : 'tag'}`
+    if (role === 'focus') {
+      const el = h(
+        'div',
+        { class: shape },
+        middle(v, this.connections, this.facts, this.colors, this.handlers),
+      )
+      el.dataset.node = String(v)
+      el.dataset.frame = frame
+      return el
+    }
+    const name = h('span', { class: 'name' }, g.label[v])
+    const number = role === 'near' && h('span', { class: 'figure' }, figure)
     const el = h(
-      role === 'focus' ? 'div' : 'button',
+      'button',
       {
-        class: `node ${role} ${look.shape} ${look.cls}`,
-        type: role === 'focus' ? null : 'button',
-        // Hints are reachable by clicking on; tabbing through a hundred of them helps nobody.
+        class: shape,
+        type: 'button',
+        // Hints are reachable by clicking on; tabbing through dozens of them helps nobody.
         tabIndex: role === 'near' ? 0 : -1,
-        'aria-label':
-          role === 'focus' ? null : `${label}, ${kind.label.toLowerCase()}`,
-        onClick: () => {
-          if (role !== 'focus') this.handlers.onTravel(v)
-        },
-        onPointerenter: () => this.hover(v),
-        onPointerleave: () => this.hover(null),
+        'aria-label': [g.label[v], kind.label.toLowerCase(), frameName(frame)]
+          .filter(Boolean)
+          .join(', '),
+        onClick: () => this.handlers.onTravel(v),
         onFocus: () => this.hover(v),
-        onBlur: () => this.hover(null),
+        onBlur: () => this.leave(),
+        onPointerenter: (e: PointerEvent) => {
+          this.hover(v)
+          if (e.pointerType === 'mouse') this.showPeek(v)
+        },
+        onPointerleave: () => this.leave(),
       },
-      look.shape === 'hex' && hexagon(),
-      look.shape === 'card' && [
-        h(
-          'span',
-          { class: 'face' },
-          h('span', { class: 'placeholder' }, label),
-          picture(cardImage(g, v, role === 'focus' ? 'normal' : 'small')),
-        ),
-        role === 'near' && h('span', { class: 'name' }, label),
-      ],
-      look.shape === 'bubble' &&
-        h(
-          'span',
-          { class: 'art' },
-          picture(cardImage(g, g.cover?.[v] ?? -1, 'art_crop')),
-        ),
-      look.shape !== 'card' &&
-        h(
-          'span',
-          { class: 'text' },
-          h('span', { class: 'name' }, label),
-          role === 'focus' && h('span', { class: 'sub' }, count),
-        ),
+      look.picture
+        ? [
+            h(
+              'span',
+              { class: 'face' },
+              cardPicture(g, v, role === 'near' ? '86px' : '27px'),
+            ),
+            role === 'near' && name,
+            number,
+          ]
+        : [icon(look.icon), name, number],
     )
     el.dataset.node = String(v)
-    fit(el, box)
+    el.dataset.frame = frame
     return el
   }
 
-  private countLine(v: number): string {
-    const { g } = this
-    const kind = g.kindOf(v)
-    const cards = g.kinds.findIndex((k) => k.id === 'card')
-    let n = 0
-    for (const u of g.neighbors(v)) if (g.kind[u] === cards) n++
-    return `${kind.label} · ${fmt.format(n)} ${n === 1 ? 'card' : 'cards'}`
-  }
-
   // -------------------------------------------------------------- headings
-  private hubText(sector: Sector): string {
-    const { group, shown } = sector
-    // Rankings are cut off somewhere, so their length means nothing to a reader.
-    return group.relation === 'beside' || group.nodes.length === shown.length
-      ? group.title
-      : `${group.title} ${fmt.format(group.nodes.length)}`
-  }
-
-  private placeHubs(scene: FocusScene | null, boxes: Map<string, Box>): void {
+  private dropHubs(): void {
     for (const { el } of this.hubs.values()) el.remove()
     this.hubs.clear()
-    for (const sector of scene?.sectors ?? []) {
+  }
+
+  private makeHubs(scene: FocusScene): void {
+    // Paging with the keyboard replaces the heading that was pressed; keep hold of it.
+    const held = [...this.hubs].find(
+      ([, { el }]) => el === document.activeElement,
+    )?.[0]
+    this.dropHubs()
+    for (const sector of scene.sectors) {
       const { group, shown, start } = sector
-      const box = boxes.get(group.id)
-      if (!box) continue
       const more = group.nodes.length > shown.length
       const el = h(
         'button',
         {
           type: 'button',
-          class: `hub ${lookOf(this.g.kinds[group.kind].id).cls}`,
+          class: 'hub',
           disabled: !more,
           title: more
-            ? `Showing ${start + 1}–${start + shown.length}. Click for the next ones.`
+            ? `${start + 1}–${start + shown.length} of ${fmt.format(group.nodes.length)}. Click for the next ones.`
             : null,
           onClick: () => this.handlers.onMore(sector),
         },
-        this.hubText(sector),
+        group.title,
+        h('span', { class: 'unit' }, this.facts.unit(scene.focus, group)),
         more && h('span', { class: 'more', 'aria-hidden': 'true' }, '›'),
       )
-      el.style.transform = `translate(${box.x}px, ${box.y}px) translate(-50%, -50%)`
       this.world.append(el)
-      this.hubs.set(group.id, { el, box })
+      this.hubs.set(group.id, { el, box: { x: 0, y: 0, w: 0, h: 0 } })
+      if (group.id === held) el.focus({ preventScroll: true })
+    }
+    for (const { el, box } of this.hubs.values()) {
+      box.w = el.offsetWidth
+      box.h = el.offsetHeight
+    }
+  }
+
+  private placeHubs(boxes: ReadonlyMap<string, Box>): void {
+    for (const [id, { el, box }] of this.hubs) {
+      const { x, y } = boxes.get(id)!
+      box.x = x
+      box.y = y
+      el.style.transform = `translate(${Math.round(x - box.w / 2)}px, ${Math.round(y - box.h / 2)}px)`
     }
   }
 
@@ -469,10 +512,13 @@ export class StageView {
       const key = wireKey(wire.a, wire.b)
       if (keep.has(key)) continue
       keep.add(key)
-      const kind = lookOf(this.g.kindOf(wire.b).id).cls
+      const frame = this.colors.frame(wire.b)
       const old = this.links.get(key)
       const path = old?.path ?? document.createElementNS(SVG, 'path')
-      path.setAttribute('class', `wire ${wire.style} ${kind}`)
+      path.setAttribute('class', `wire ${wire.style}`)
+      // A line has room for one colour: two are drawn in gold, like the plates of such cards.
+      path.dataset.frame = frame.length > 1 ? 'M' : frame
+      path.style.strokeWidth = wire.width ? wire.width.toFixed(1) : ''
       if (old) path.style.removeProperty('opacity')
       else {
         path.style.opacity = '0'
@@ -509,7 +555,7 @@ export class StageView {
       const mx = (a.x + b.x) / 2
       const my = (a.y + b.y) / 2
       const bend =
-        wire.style === 'chord' ? 0.4 : wire.style === 'hint shared' ? 0.25 : 0
+        wire.style === 'chord' ? 0.4 : wire.style === 'hint shared' ? 0.2 : 0
       d = `M${px(a.x)} ${px(a.y)}Q${px(mx + (cx - mx) * bend)} ${px(my + (cy - my) * bend)} ${px(b.x)} ${px(b.y)}`
     }
     wire.path.setAttribute('d', d)
@@ -543,9 +589,8 @@ export class StageView {
   }
 
   private pose(t: number): void {
-    for (const actor of this.actors.values()) {
-      const e = ease(Math.max(0, (t - actor.delay) / (1 - actor.delay)))
-      const { from, to, now, el } = actor
+    const e = ease(t)
+    for (const { from, to, now, el, size } of this.actors.values()) {
       now.x = from.x + (to.x - from.x) * e
       now.y = from.y + (to.y - from.y) * e
       now.scale = from.scale + (to.scale - from.scale) * e
@@ -553,7 +598,13 @@ export class StageView {
       if (opacity !== now.opacity || t === 0 || t === 1)
         el.style.setProperty('--fade', opacity.toFixed(3))
       now.opacity = opacity
-      el.style.transform = `translate(${px(now.x)}px, ${px(now.y)}px) translate(-50%, -50%) scale(${now.scale.toFixed(3)})`
+      const x = now.x - size.w / 2
+      const y = now.y - size.h / 2
+      // Whole pixels at rest, or the lettering comes out blurred.
+      el.style.transform =
+        t === 1
+          ? `translate(${Math.round(x)}px, ${Math.round(y)}px)`
+          : `translate(${px(x)}px, ${px(y)}px) scale(${now.scale.toFixed(3)})`
     }
     for (const wire of this.links.values()) this.draw(wire)
   }
@@ -573,11 +624,17 @@ export class StageView {
   }
 
   // ----------------------------------------------------------------- hover
-  /** Bring one node's connections forward and let everything else recede. */
+  /**
+   * Light up one node's connections. Pointing at something must never move or
+   * resize anything, nor touch what it is not connected to: either one flickers
+   * as the pointer crosses the stage.
+   */
   hover(v: number | null): void {
+    clearTimeout(this.leaveTimer)
     if (this.hovered === v) return
     this.hovered = v
-    this.root.classList.toggle('hovering', v !== null)
+    this.hidePeek()
+    this.handlers.onPoint(v)
     const lit = new Set<number>()
     if (v !== null) {
       lit.add(v)
@@ -599,92 +656,60 @@ export class StageView {
     }
     for (const [u, actor] of this.actors)
       actor.el.classList.toggle('lit', lit.has(u))
-    const actor = v === null ? undefined : this.actors.get(v)
-    this.preview.hidden = v === null || !actor || actor.role === 'focus'
-    if (v !== null && actor && !this.preview.hidden) {
-      this.fillPreview(v)
-      // Docked on the far side, so that it never covers what it describes.
-      const left = actor.now.x > this.size.w / 2
-      this.preview.classList.toggle('left', left)
-    }
   }
 
-  private fillPreview(v: number): void {
-    const { g } = this
-    const cover = g.img?.[v] ? v : (g.cover?.[v] ?? -1)
-    clear(this.preview)
-    this.preview.append(
-      h(
-        'div',
-        { class: `tip-head ${lookOf(g.kindOf(v).id).cls}` },
-        h('strong', null, g.label[v]),
-        h('span', { class: 'muted' }, this.countOrType(v)),
-      ),
-    )
-    const info = g.info?.[v]
-    if (info && g.kindOf(v).id !== 'card')
-      this.preview.append(h('p', { class: 'info' }, info))
-    // The whole card, so that the artist's name is on screen along with the picture.
-    const image = cardImage(g, cover, 'normal')
-    const shown = picture(image)
-    if (shown) this.preview.append(shown)
+  /** The pointer left a node. Waits a moment, so that crossing the gap to the next one is a single change. */
+  leave(): void {
+    clearTimeout(this.leaveTimer)
+    this.leaveTimer = window.setTimeout(() => this.hover(null), LEAVE_MS)
   }
 
-  private countOrType(v: number): string {
+  /** Show the card under the pointer next to itself; an art tag shows the card it is best seen on. */
+  private showPeek(v: number): void {
     const { g } = this
-    return (g.kindOf(v).id === 'card' && g.info?.[v]) || this.countLine(v)
+    const card = g.img?.[v] ? v : g.kindOf(v).id === 'atag' ? g.cover?.[v] : -1
+    const image = picture(cardImage(g, card ?? -1, 'normal'))
+    if (!image) return
+    this.peekTimer = window.setTimeout(() => {
+      const el = this.actors.get(v)?.el
+      if (!el) return
+      const { w, h: height } = this.size
+      const stage = this.root.getBoundingClientRect()
+      const box = el.getBoundingClientRect()
+      const right = box.right - stage.left + 10
+      const left = box.left - stage.left - PEEK.w - 10
+      const x = right + PEEK.w + 6 < w ? right : left
+      const y = box.top - stage.top + box.height / 2 - PEEK.h / 2
+      this.peek.style.left = `${Math.max(6, x)}px`
+      this.peek.style.top = `${Math.max(6, Math.min(height - PEEK.h - 6, y))}px`
+      this.peek.replaceChildren(image)
+      this.peek.hidden = false
+    }, PEEK_MS)
+  }
+
+  private hidePeek(): void {
+    clearTimeout(this.peekTimer)
+    this.peek.hidden = true
   }
 }
 
 /** Phone-sized: fewer and smaller nodes. */
 export function isSmall(stage: Size): boolean {
-  return Math.min(stage.w, stage.h) < 540
+  return stage.w < 700 || stage.h < 440
 }
 
 /** Tablet-sized. */
 export function isMedium(stage: Size): boolean {
-  return stage.w * stage.h < 600_000
-}
-
-export type ImageSize = 'small' | 'normal' | 'art_crop'
-
-/** Scryfall serves every picture at several sizes under otherwise identical addresses. */
-export function cardImage(
-  g: Graph,
-  v: number,
-  imageSize: ImageSize,
-): string | null {
-  if (v < 0) return null
-  return g.img?.[v]?.replace('/normal/', `/${imageSize}/`) ?? null
-}
-
-function picture(src: string | null): HTMLElement | null {
-  if (!src) return null
-  return h('img', {
-    src,
-    alt: '',
-    draggable: false,
-    decoding: 'async',
-    onError: (e: Event) => (e.target as HTMLElement).remove(),
-  })
-}
-
-/** Outline that stretches with the node while its points keep their angle (see .hex in the stylesheet). */
-function hexagon(): HTMLElement {
-  return h('span', { class: 'outline' })
-}
-
-function fit(el: HTMLElement, box: Size): void {
-  el.style.width = `${box.w}px`
-  el.style.height = `${box.h}px`
+  return stage.w < 1080 || stage.h < 660
 }
 
 function wireKey(a: number, b: number): string {
   return a < b ? `${a}-${b}` : `${b}-${a}`
 }
 
+/** Quick to start, slow to arrive. */
 function ease(t: number): number {
-  return t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2
+  return 1 - (1 - t) ** 3
 }
 
 function px(value: number): string {

@@ -26,6 +26,8 @@ export interface Budget {
   /** Nodes per sector, for pictures of cards and for tags. */
   cards: number
   tags: number
+  /** Broader and narrower tags; as many as other tags if left out. */
+  family?: number
   /** Faint next steps per node on the ring. */
   ghosts: number
 }
@@ -49,8 +51,18 @@ export function buildScene(
   const { g } = connections
   const near = new Set<number>()
   const sectors: Sector[] = []
-  for (const group of connections.of(focus)) {
-    const room = isPicture(connections, group) ? budget.cards : budget.tags
+  const groups = connections.of(focus)
+  // A theme has both cards and commanders: two rows of pictures share the space of one.
+  const pictures = groups.filter((x) => isPicture(connections, x)).length
+  const cards =
+    pictures > 1 ? Math.max(2, Math.ceil(budget.cards * 0.55)) : budget.cards
+  for (const group of groups) {
+    const family = group.relation === 'above' || group.relation === 'below'
+    const room = isPicture(connections, group)
+      ? cards
+      : family
+        ? (budget.family ?? budget.tags)
+        : budget.tags
     // Implied tags stay in the side panel; around the card they only repeat the others.
     const nodes = group.nodes.filter(
       (u) =>

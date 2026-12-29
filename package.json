@@ -17,11 +17,13 @@
     "test": "vitest run",
     "data": "pnpm data:tagger && pnpm data:edhrec && pnpm data:sample",
     "data:tagger": "tsx pipeline/scryfall-tagger.ts",
-    "data:edhrec": "tsx pipeline/edhrec.ts",
+    "data:edhrec": "tsx pipeline/edhrec.ts && tsx pipeline/colors.ts edhrec",
     "data:sample": "tsx pipeline/sample.ts",
     "distance": "tsx pipeline/distance.ts"
   },
   "dependencies": {
+    "@fontsource-variable/newsreader": "^6.0.2",
+    "@fontsource/alegreya-sans": "^6.0.1",
     "@tailwindcss/vite": "^4.1.18",
     "@tanstack/react-devtools": "~0.10.17",
     "@tanstack/react-query": "^5.109.0",

@@ -9,6 +9,7 @@ import type {
 export interface NodeAttrs {
   pop?: number
   rank?: number | null
+  identity?: number
   alt?: string | null
   info?: string | null
   img?: string | null
@@ -23,6 +24,7 @@ export class GraphBuilder {
   private key: string[] = []
   private pop: (number | undefined)[] = []
   private rank: (number | null)[] = []
+  private identity: (number | null)[] = []
   private alt: (string | null)[] = []
   private info: (string | null)[] = []
   private img: (string | null)[] = []
@@ -71,6 +73,7 @@ export class GraphBuilder {
     this.key.push(key)
     this.pop.push(attrs.pop)
     this.rank.push(attrs.rank ?? null)
+    this.identity.push(attrs.identity ?? null)
     this.alt.push(attrs.alt ?? null)
     this.info.push(attrs.info ?? null)
     this.img.push(attrs.img ?? null)
@@ -120,8 +123,8 @@ export class GraphBuilder {
       degree[this.src[i]]++
       degree[this.dst[i]]++
     }
-    const rank = [...this.rank]
-    while (rank.length > 0 && rank[rank.length - 1] === null) rank.pop()
+    const rank = trimmed(this.rank)
+    const identity = trimmed(this.identity)
     const any = (col: (string | null)[]) => col.some((x) => x !== null)
     return {
       meta: { ...this.meta, builtAt: new Date().toISOString() },
@@ -132,6 +135,7 @@ export class GraphBuilder {
         key: this.key,
         pop: this.pop.map((p, v) => p ?? degree[v]),
         ...(rank.length > 0 ? { rank } : {}),
+        ...(identity.length > 0 ? { identity } : {}),
         ...(any(this.alt) ? { alt: this.alt } : {}),
         ...(any(this.info) ? { info: this.info } : {}),
         ...(any(this.img) ? { img: this.img } : {}),
@@ -173,4 +177,10 @@ export class GraphBuilder {
     writeFileSync(path, JSON.stringify(file))
     return file
   }
+}
+
+/** A column without the nulls after its last value. */
+export function trimmed(column: (number | null)[]): (number | null)[] {
+  const last = column.reduce<number>((at, x, i) => (x === null ? at : i), -1)
+  return column.slice(0, last + 1)
 }

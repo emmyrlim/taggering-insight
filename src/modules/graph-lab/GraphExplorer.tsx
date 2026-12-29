@@ -1,11 +1,16 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
+import { Link, useRouter } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
+import type { RefObject } from 'react'
 import { DATASETS, fetchGraph } from './datasets'
 import type { DatasetSpec } from './datasets'
 import type { Graph } from './core/graph'
 import { mountExplorer } from './explorer'
 import type { ExplorerHandle, ExplorerSearch } from './explorer'
+import '@fontsource/alegreya-sans/500.css'
+import '@fontsource/alegreya-sans/800.css'
+import '@fontsource-variable/newsreader/wght.css'
+import '@fontsource-variable/newsreader/wght-italic.css'
 import './graph-lab.css'
 
 interface GraphExplorerProps {
@@ -19,6 +24,7 @@ export function GraphExplorer({
   search,
   onSearchChange,
 }: GraphExplorerProps) {
+  const bar = useRef<HTMLDivElement>(null)
   const {
     data: graph,
     error,
@@ -38,11 +44,11 @@ export function GraphExplorer({
         <h1>
           <Link to="/">taggering-insight</Link>
         </h1>
-        <span className="muted topbar-sub">Graph explorer</span>
-        <nav className="segmented" aria-label="Dataset">
+        <div className="bar-tools" ref={bar} />
+        <nav className="datasets" aria-label="Dataset">
           {DATASETS.map((d) =>
             d.id === dataset.id ? (
-              <span key={d.id} className="active" aria-current="page">
+              <span key={d.id} aria-current="page">
                 {d.title}
               </span>
             ) : (
@@ -62,6 +68,7 @@ export function GraphExplorer({
       {graph ? (
         <ExplorerStage
           key={dataset.id}
+          bar={bar}
           graph={graph}
           search={search}
           onSearchChange={onSearchChange}
@@ -99,34 +106,40 @@ export function GraphExplorer({
  * back in so that Back and Forward work. Re-renders must not remount it.
  */
 function ExplorerStage({
+  bar,
   graph,
   search,
   onSearchChange,
 }: {
+  bar: RefObject<HTMLDivElement | null>
   graph: Graph
   search: ExplorerSearch
   onSearchChange: (next: ExplorerSearch, replace: boolean) => void
 }) {
   const stage = useRef<HTMLElement>(null)
   const explorer = useRef<ExplorerHandle>(null)
+  const { history } = useRouter()
   const latest = useRef({ search, onSearchChange })
   useEffect(() => {
     latest.current = { search, onSearchChange }
   })
 
   useEffect(() => {
-    if (!stage.current) return
+    if (!stage.current || !bar.current) return
     const handle = mountExplorer(stage.current, graph, {
+      bar: bar.current,
       search: latest.current.search,
       onSearchChange: (next, replace) =>
         latest.current.onSearchChange(next, replace),
+      onBack: () => history.back(),
+      canGoBack: () => history.canGoBack(),
     })
     explorer.current = handle
     return () => {
       explorer.current = null
       handle.destroy()
     }
-  }, [graph])
+  }, [bar, graph, history])
 
   useEffect(() => {
     explorer.current?.sync(search)

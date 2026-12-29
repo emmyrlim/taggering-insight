@@ -39,6 +39,8 @@ export interface GraphFile {
     pop?: number[]
     /** Place in EDHREC's list of most played cards, 1 being the most played. Stops after the last node that has one. */
     rank?: (number | null)[]
+    /** Colour identity of a card, one bit per colour in the order W U B R G (see colors.ts). Stops like `rank`. */
+    identity?: (number | null)[]
     /** Other names the node is known by; searched alongside the label. */
     alt?: (string | null)[]
     /** One-line description (type line, tag description, ...). */

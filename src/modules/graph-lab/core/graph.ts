@@ -16,6 +16,7 @@ export class Graph {
   readonly label: string[]
   readonly key: string[]
   readonly rank: (number | null)[] | null
+  readonly identity: (number | null)[] | null
   readonly alt: (string | null)[] | null
   readonly info: (string | null)[] | null
   readonly img: (string | null)[] | null
@@ -51,6 +52,7 @@ export class Graph {
     this.label = nodes.label
     this.key = nodes.key
     this.rank = nodes.rank ?? null
+    this.identity = nodes.identity ?? null
     this.alt = nodes.alt ?? null
     this.info = nodes.info ?? null
     this.img = nodes.img ?? null

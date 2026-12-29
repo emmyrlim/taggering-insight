@@ -1,9 +1,10 @@
+import type { IconName } from './ui/icons'
+
 /** How each kind of node looks and is talked about, the same in every dataset. */
 export interface KindLook {
-  /** Colour class; the colour itself is set in graph-lab.css. */
-  cls: string
-  /** `card`: a picture of the card. `hex`: a hexagon. `bubble`: a pill with a round picture. */
-  shape: 'card' | 'hex' | 'bubble'
+  /** Shown as the card itself instead of as a labelled button. */
+  picture: boolean
+  icon: IconName
   /** Heading for these nodes around a card. */
   onCard?: string
   /** Heading when they only share cards with the focus, and the focus is of another kind. */
@@ -11,21 +12,21 @@ export interface KindLook {
 }
 
 const LOOKS: Record<string, KindLook> = {
-  card: { cls: 'kind-card', shape: 'card' },
+  card: { picture: true, icon: 'card' },
   otag: {
-    cls: 'kind-otag',
-    shape: 'hex',
+    picture: false,
+    icon: 'card',
     onCard: 'What it does',
-    alongside: 'What those cards do',
+    alongside: 'What they do',
   },
   atag: {
-    cls: 'kind-atag',
-    shape: 'bubble',
+    picture: false,
+    icon: 'brush',
     onCard: 'What it shows',
     alongside: 'In the art',
   },
-  tag: { cls: 'kind-otag', shape: 'hex' },
-  commander: { cls: 'kind-commander', shape: 'card' },
+  tag: { picture: false, icon: 'card' },
+  commander: { picture: true, icon: 'card' },
 }
 
 export function lookOf(kindId: string): KindLook {

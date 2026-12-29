@@ -17,16 +17,10 @@
  *     of the printing shown in the app counts here, so that the picture on
  *     screen always contains what its art tags say.
  */
-import { createReadStream } from 'node:fs'
-import { createInterface } from 'node:readline'
-import { createGunzip } from 'node:zlib'
+import { toIdentity } from '../src/modules/graph-lab/colors'
 import { GraphBuilder } from './lib/builder'
-import { downloadFile, fetchJson, parseArgs, stats } from './lib/http'
-
-interface BulkEntry {
-  type: string
-  jsonl_download_uri?: string
-}
+import { readBulk } from './lib/bulk'
+import { parseArgs, stats } from './lib/http'
 
 interface CardFace {
   oracle_id?: string
@@ -40,6 +34,7 @@ interface ScryfallCard extends CardFace {
   set: string
   collector_number: string
   edhrec_rank?: number
+  color_identity: string[]
   card_faces?: CardFace[]
 }
 
@@ -80,24 +75,6 @@ const LEFT_OUT = new Set([
 const { flags } = parseArgs(process.argv.slice(2))
 const minCards = Number(flags['min-cards'] ?? 1)
 
-async function readBulk<T>(
-  index: BulkEntry[],
-  type: string,
-  name: string,
-): Promise<T[]> {
-  const uri = index.find((e) => e.type === type)?.jsonl_download_uri
-  if (!uri) throw new Error(`Scryfall has no JSONL bulk export "${type}"`)
-  const path = await downloadFile(uri, name)
-  const rows: T[] = []
-  const lines = createInterface({
-    input: createReadStream(path).pipe(createGunzip()),
-    crlfDelay: Infinity,
-  })
-  for await (const line of lines)
-    if (line.trim()) rows.push(JSON.parse(line) as T)
-  return rows
-}
-
 /** Tag descriptions are Markdown; flatten links and whitespace for a one-line display. */
 function plain(text: string): string {
   return text
@@ -116,14 +93,10 @@ function slugify(name: string): string {
     .replace(/^-|-$/g, '')
 }
 
-const index = (await fetchJson<{ data: BulkEntry[] }>(
-  'https://api.scryfall.com/bulk-data',
-  { maxAgeMs: 12 * 60 * 60 * 1000 },
-))!.data
 const [printings, oracleTags, artTags] = await Promise.all([
-  readBulk<ScryfallCard>(index, 'oracle_cards', 'oracle-cards.jsonl.gz'),
-  readBulk<TaggerTag>(index, 'oracle_tags', 'oracle-tags.jsonl.gz'),
-  readBulk<TaggerTag>(index, 'art_tags', 'art-tags.jsonl.gz'),
+  readBulk<ScryfallCard>('oracle_cards'),
+  readBulk<TaggerTag>('oracle_tags'),
+  readBulk<TaggerTag>('art_tags'),
 ])
 console.log(
   `in the exports: ${printings.length} cards, ${oracleTags.length} oracle tags, ${artTags.length} art tags`,
@@ -163,6 +136,7 @@ for (const card of printings) {
   const v = b.node('card', key, card.name, {
     pop: card.edhrec_rank ? Math.round(1e6 / card.edhrec_rank) : 0,
     rank: card.edhrec_rank,
+    identity: toIdentity(card.color_identity),
     info: card.type_line ?? front?.type_line ?? null,
     img: image ? image.split('?')[0] : null,
     url: `https://scryfall.com/card/${card.set}/${card.collector_number}`,

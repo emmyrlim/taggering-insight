@@ -51,6 +51,12 @@ export class Facts {
     return fmt.format(this.c.cards(u))
   }
 
+  /** "1,021 cards" */
+  cards(v: number): string {
+    const n = this.c.cards(v)
+    return `${fmt.format(n)} ${n === 1 ? 'card' : 'cards'}`
+  }
+
   /** How much of v is also u, from 0 (nothing to compare) to 1. */
   share(v: number, group: Group, u: number): number {
     const { g } = this.c
@@ -71,9 +77,8 @@ export class Facts {
     const info = g.info?.[v]
     const isTag = id === 'otag' || id === 'atag' || (g.kind[v] !== hub && !info)
     if (isTag) {
-      const n = this.c.cards(v)
       return [
-        { strong: `${fmt.format(n)} ${n === 1 ? 'card' : 'cards'}` },
+        { strong: this.cards(v) },
         ` where the ${id === 'atag' ? 'art' : 'card'} is tagged `,
         this.quote(v),
       ]

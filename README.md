@@ -48,21 +48,22 @@ connected. Click any of those and it becomes the new middle.
   surrounded by what it does, what its art shows, and similar cards.
 - **Beyond the ring**, faintly, are a few of the places each node leads to. A hint with several
   lines is where several of them meet. Hints can be clicked too.
-- **Hover** a node to light up its own connections and see its details.
-- **Headings** with an arrow show the next page of that group; the side panel lists all of it.
-- **Back** in the browser returns to the previous node; the trail above the graph shows the way.
+- **Point at** a node to light up its own connections. The sentence above the graph says what it has
+  to do with the middle, and a card is shown at a readable size.
+- **Headings** with an arrow show the next page of that group; **All links** lists all of them.
+- **Back** returns to the previous node; the trail above the graph shows the way.
 - **Distance**: pick any two nodes as A and B to get the hop count, how many shortest routes there
   are, and the best routes drawn side by side.
 
-| Kind | Colour | Shape |
-| --- | --- | --- |
-| Card | blue | the card itself |
-| Oracle tag, theme | amber | hexagon |
-| Art tag | pink | pill with a round picture |
-| Commander | green | the card itself |
+**Colour is information.** A tag wears the frame colour most of its cards share: `dragon` is red,
+`elf` is green, `mana rock` is the grey of artifacts. Two colours that lead together split the
+edge, and a tag with no clear lead is gold (`colors.ts`). An icon tells an oracle tag from an art
+tag, and cards are always shown as the card itself. Lines have the colour of what they lead to and
+get thicker the more the two have in common.
 
-Solid lines are links in the data. Dotted lines are worked out: two things that share far more
-cards than chance would explain (`core/association.ts`), or cards that do the same things
+The number on a node says how it relates to the middle; its heading says what is being counted.
+"Often alongside" and "Similar" are worked out rather than read from the data: tags that share far
+more cards than chance would explain (`core/association.ts`), and cards that do the same things
 (`core/similarity.ts`).
 
 The address keeps the current node or A/B pair (`/explorer/edhrec?a=…&b=…`), so a view can be
@@ -100,7 +101,8 @@ pnpm distance tagger "otag:mana rock" "otag:sacrifice outlet"
 
 `pnpm data` rebuilds every dataset; `pnpm data:tagger` and `pnpm data:edhrec` do one. The
 results in `public/data/` are committed, and the site is exactly as fresh as they are:
-nothing is fetched at build time. Every dataset is one JSON file in the format described in
+nothing is fetched at build time. The one exception is the price of the card in the middle, which
+the browser looks up on Scryfall. Every dataset is one JSON file in the format described in
 `src/modules/graph-lab/core/types.ts`. To add one, write a pipeline that fills a
 `GraphBuilder` and add an entry to `src/modules/graph-lab/datasets.ts`.
 
@@ -137,6 +139,8 @@ EDHREC has no documented API. The pipeline reads the JSON files that EDHREC's ow
 - A commander is linked to a theme when at least `--min-tag-share` (default 1%) of its decks carry
   that theme, or when it is one of the theme's top commanders with 10 or more decks. Commanders
   outside the top N still appear, linked only to their themes.
+- EDHREC's pages leave out what colour a card is. `pipeline/colors.ts` adds it from Scryfall's bulk
+  file as a last step, without any request to EDHREC.
 - Link strength is the synergy score, or for commander–theme links the commander's share of the
   theme's decks. The explorer uses it to decide which neighbours to show first.
 
@@ -188,9 +192,11 @@ src/
     core/                     graph, shortest routes, similarity, association; no DOM, shared with pipeline/ and test/
     connections.ts            the groups around a node: linked, broader, narrower, often alongside
     scene.ts                  what to show of them, and the faint next steps
-    kinds.ts                  colour class and shape of each kind of node
+    kinds.ts                  icon and headings of each kind of node
+    colors.ts                 which colour a card or tag is drawn in
+    facts.ts                  the numbers and sentences: what connects a node to the middle
     ui/                       layout, the animated stage (HTML nodes, SVG links), search box, DOM helper
-    explorer.ts               the graph explorer: side panel, state, page address
+    explorer.ts               the graph explorer: sentence, side sheet, state, page address
     GraphExplorer.tsx         React wrapper: loads a dataset and mounts the explorer
     datasets.ts               the list of datasets
   integrations/tanstack-query/ QueryClient + devtools wiring

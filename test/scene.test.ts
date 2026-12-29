@@ -120,14 +120,19 @@ describe('buildScene', () => {
     expect(s.ghosts.length).toBeGreaterThan(0)
   })
 
-  it('lays everything out without overlaps', () => {
+  // A window, a phone, and a phone on its side, where no card fits above or below the middle.
+  it.each([
+    [900, 640],
+    [390, 640],
+    [844, 270],
+  ])('lays everything out without overlaps at %i x %i', (w, h) => {
     const layout = layoutFocus(
       scene('producer'),
-      { w: 900, h: 640 },
+      { w, h },
       (kind) => g.kinds[kind].id,
       {
-        focus: { w: 220, h: 90 },
-        near: (v) => (v < 6 ? { w: 84, h: 117 } : { w: 120, h: 30 }),
+        focus: { w: 180, h: 90 },
+        near: (v) => (v < 6 ? { w: 82, h: 105 } : { w: 110, h: 30 }),
         ghost: () => ({ w: 60, h: 18 }),
         hub: () => ({ w: 90, h: 22 }),
         isPicture: (kind) => kind === 0,
@@ -141,7 +146,8 @@ describe('buildScene', () => {
     ]
     boxes.forEach((a, i) => {
       expect(a.x - a.w / 2).toBeGreaterThanOrEqual(0)
-      expect(a.x + a.w / 2).toBeLessThanOrEqual(900)
+      expect(a.x + a.w / 2).toBeLessThanOrEqual(w)
+      expect(a.y + a.h / 2).toBeLessThanOrEqual(h)
       for (const b of boxes.slice(i + 1))
         expect(
           Math.abs(a.x - b.x) >= (a.w + b.w) / 2 ||
